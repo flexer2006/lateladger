@@ -1,0 +1,160 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  ci:
+    name: quality-gate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: mod-verify
+        run: go mod verify
+
+      - name: fmt-check
+        run: test -z "$(gofmt -l .)"
+
+      - name: vet
+        run: |
+          go vet ./...
+          go vet -tags=integration ./...
+
+      - name: buf-lint
+        run: go run github.com/bufbuild/buf/cmd/buf@v1.75.0 lint
+
+      - name: lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          args: --timeout=5m
+
+      - name: arch-lint
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.2 check
+
+      - name: deadcode
+        run: |
+          out="$(go run golang.org/x/tools/cmd/deadcode@v0.53.0 -test ./... | grep -E '^(internal|cmd)/' || true)"
+          if [ -n "$out" ]; then
+            echo "$out"
+            exit 1
+          fi
+
+      - name: test-race
+        run: |
+          set -o pipefail
+          go test -race -count=1 -shuffle=on -covermode=atomic -coverprofile=coverage.out ./... | tee test.out
+
+      - name: coverage-bars
+        run: |
+          go tool cover -func=coverage.out
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          with open("test.out", "r", encoding="utf-8") as fh:
+              text = fh.read()
+
+          pkg_cov = {}
+          for m in re.finditer(r"^ok\s+(\S+)\s+.*coverage:\s+([0-9.]+)%", text, re.M):
+              pkg_cov[m.group(1)] = float(m.group(2))
+
+          func_out = subprocess.check_output(["go", "tool", "cover", "-func=coverage.out"], text=True)
+          total_m = re.search(r"^total:\s+\(statements\)\s+([0-9.]+)%", func_out, re.M)
+          if not total_m:
+              sys.exit("missing total coverage line")
+          total = float(total_m.group(1))
+
+          mod = "github.com/flexer2006/lateledger/"
+          bars = {
+              mod + "internal/domain": 95.0,
+              mod + "internal/config": 85.0,
+              mod + "internal/grpc": 85.0,
+              mod + "internal/telemetry": 85.0,
+              mod + "internal/closer": 80.0,
+              mod + "internal/server": 80.0,
+              mod + "internal/admission": 80.0,
+              mod + "internal/kafka": 80.0,
+              mod + "internal/netutil": 75.0,
+          }
+
+          failed = False
+          for pkg, minimum in bars.items():
+              got = pkg_cov.get(pkg)
+              if got is None:
+                  print(f"FAIL: missing coverage for {pkg}")
+                  failed = True
+              elif got < minimum:
+                  print(f"FAIL: {pkg} coverage {got:.1f}% < {minimum:.1f}%")
+                  failed = True
+              else:
+                  print(f"OK: {pkg} coverage {got:.1f}% >= {minimum:.1f}%")
+
+          print(f"INFO: total coverage {total:.1f}%")
+
+          if failed:
+              sys.exit(1)
+          PY
+
+      - name: cover-artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: govulncheck
+        continue-on-error: ${{ github.event_name != 'pull_request' && github.ref != 'refs/heads/main' }}
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: docker-build
+        run: docker build -f deploy/Dockerfile .
+
+  bench:
+    name: bench
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: bench
+        run: go test -run=^$ -bench=. -benchmem ./...
