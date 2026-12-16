@@ -84,12 +84,20 @@ func TestInvariant_INV04_ConcurrentFlushAllChaosUnderLoad(t *testing.T) {
 	p, _, _ := startProdPipelineWithConsumer(ctx, t, h, "inv04-chaos")
 	now := time.Now().UTC().Add(-time.Minute)
 
-	var stopFlusher atomic.Bool
+	stopFlusher := make(chan struct{})
 	var flusherWg sync.WaitGroup
 	flusherWg.Go(func() {
-		for !stopFlusher.Load() {
+		ticker := time.NewTicker(inv04FlushSleep)
+		defer ticker.Stop()
+		for {
 			_ = h.Redis.FlushAll(ctx)
-			time.Sleep(inv04FlushSleep)
+			select {
+			case <-stopFlusher:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 		}
 	})
 
@@ -106,7 +114,7 @@ func TestInvariant_INV04_ConcurrentFlushAllChaosUnderLoad(t *testing.T) {
 		}
 	})
 
-	stopFlusher.Store(true)
+	close(stopFlusher)
 	flusherWg.Wait()
 
 	expectedCount := int(admittedCount.Load())

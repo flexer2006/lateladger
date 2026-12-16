@@ -1068,3 +1068,74 @@ func TestLoad_TLSFileEnvOverrides(t *testing.T) {
 		t.Fatalf("unexpected TLS config: %+v", cfg.Server.TLS)
 	}
 }
+
+func TestLoad_SecretFileEnvOverrides(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbURL := synthDSN(schemePostgres, "role-synth", "secret-db-pass", "db.invalid:5432", "db_synth")
+	migURL := synthDSN(schemePostgres, "mig-synth", "secret-mig-pass", "db.invalid:5432", "db_synth")
+	redisPass := "secret-redis-pass"
+	staticTok := "secret-static-tok"
+	hmacSec := "secret-hmac-val"
+
+	writeSecret := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(tmpDir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatalf("write secret %s: %v", p, err)
+		}
+		return p
+	}
+
+	t.Setenv(envDatabaseURLFile, writeSecret("db_url", dbURL+"\n"))
+	t.Setenv(envDatabaseMigrationURLFile, writeSecret("mig_url", migURL+"\r\n"))
+	t.Setenv(envRedisPasswordFile, writeSecret("redis_pw", redisPass+"\n"))
+	t.Setenv(envAuthStaticTokenFile, writeSecret("static_tok", staticTok+"\n"))
+	t.Setenv(envAuthHMACSecretFile, writeSecret("hmac_sec", hmacSec+"\r\n"))
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() with *_FILE env vars failed: %v", err)
+	}
+	if cfg.Database.URL != dbURL {
+		t.Errorf("Database.URL = %q, want %q", cfg.Database.URL, dbURL)
+	}
+	if cfg.Database.MigrationURL != migURL {
+		t.Errorf("Database.MigrationURL = %q, want %q", cfg.Database.MigrationURL, migURL)
+	}
+	if cfg.Redis.Password != redisPass {
+		t.Errorf("Redis.Password = %q, want %q", cfg.Redis.Password, redisPass)
+	}
+	if cfg.Server.Auth.StaticToken != staticTok {
+		t.Errorf("Server.Auth.StaticToken = %q, want %q", cfg.Server.Auth.StaticToken, staticTok)
+	}
+	if cfg.Server.Auth.HMACSecret != hmacSec {
+		t.Errorf("Server.Auth.HMACSecret = %q, want %q", cfg.Server.Auth.HMACSecret, hmacSec)
+	}
+}
+
+func TestLoad_SecretFileErrors(t *testing.T) {
+	t.Setenv(envDatabaseURLFile, filepath.Join(t.TempDir(), "missing-secret"))
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() expected error for missing *_FILE secret, got nil")
+	}
+}
+
+func TestLoad_RunSecretsConvention(t *testing.T) {
+	secretsDir := t.TempDir()
+	prev := defaultSecretsDir
+	defaultSecretsDir = secretsDir
+	t.Cleanup(func() { defaultSecretsDir = prev })
+
+	dbURL := synthDSN(schemePostgres, "role-synth", "mounted-db-pass", "db.invalid:5432", "db_synth")
+	if err := os.WriteFile(filepath.Join(secretsDir, "lateledger_database_url"), []byte(dbURL+"\n"), 0o600); err != nil {
+		t.Fatalf("write mounted secret: %v", err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() with /run/secrets convention failed: %v", err)
+	}
+	if cfg.Database.URL != dbURL {
+		t.Errorf("Database.URL = %q, want %q", cfg.Database.URL, dbURL)
+	}
+}

@@ -16,99 +16,28 @@ const (
 	luaInt64BitSize = 64
 )
 
-func buildLuaHarness(t *testing.T, setupLua, scriptToTest string, keys, args []string, trailer string) string {
+func runLuaHarness(t *testing.T, mode, setupLua, scriptToTest string, keys, args []string, inspectKey, inspectField string) []byte {
 	t.Helper()
 
-	var sb strings.Builder
-	sb.WriteString(`
-local storage = {}
+	harnessPath := filepath.Join("testdata", "harness.lua")
+	cmdArgs := make([]string, 0, 7+len(keys)+len(args))
+	cmdArgs = append(cmdArgs, harnessPath, mode, scriptToTest, setupLua, inspectKey, inspectField, strconv.Itoa(len(keys)))
+	cmdArgs = append(cmdArgs, keys...)
+	cmdArgs = append(cmdArgs, strconv.Itoa(len(args)))
+	cmdArgs = append(cmdArgs, args...)
 
-redis = {
-    call = function(cmd, key, ...)
-        local a = {...}
-        if cmd == "EXISTS" then
-            return (storage[key] ~= nil) and 1 or 0
-        elseif cmd == "HGET" then
-            local field = a[1]
-            if not storage[key] then return nil end
-            return storage[key][field]
-        elseif cmd == "HSET" then
-            storage[key] = storage[key] or {}
-            for i = 1, #a, 2 do
-                storage[key][a[i]] = tostring(a[i+1])
-            end
-            return 1
-        elseif cmd == "EXPIRE" then
-            if storage[key] ~= nil then
-                storage[key]["__ttl"] = tostring(a[1])
-                return 1
-            end
-            return 0
-        elseif cmd == "PEXPIRE" then
-            if storage[key] ~= nil then
-                storage[key]["__pttl_ms"] = tostring(a[1])
-                return 1
-            end
-            return 0
-        elseif cmd == "DEL" then
-            if storage[key] ~= nil then
-                storage[key] = nil
-                return 1
-            end
-            return 0
-        end
-        error("unsupported command: " .. tostring(cmd))
-    end
-}
-
-` + setupLua + `
-
-KEYS = {}
-`)
-	for i, k := range keys {
-		sb.WriteString(`KEYS[` + strconv.Itoa(i+1) + `] = "` + k + "\"\n")
+	cmd := exec.CommandContext(t.Context(), "/usr/bin/lua", cmdArgs...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("lua execution failed: %v, output: %s", err, string(output))
 	}
-	sb.WriteString("ARGV = {}\n")
-	for i, a := range args {
-		sb.WriteString(`ARGV[` + strconv.Itoa(i+1) + `] = "` + a + "\"\n")
-	}
-
-	sb.WriteString(`
-local fn, err = loadfile("` + scriptToTest + `")
-if not fn then
-    io.stderr:write("loadfile error: " .. tostring(err) .. "\n")
-    os.exit(1)
-end
-
-local res = fn()
-` + trailer)
-
-	return sb.String()
+	return output
 }
 
 func runLuaWithStorage(t *testing.T, setupLua, scriptToTest string, keys, args []string) []int64 {
 	t.Helper()
 
-	trailer := `
-if type(res) == "table" then
-    local out = "["
-    for i, v in ipairs(res) do
-        if i > 1 then out = out .. "," end
-        out = out .. tostring(v)
-    end
-    out = out .. "]"
-    print(out)
-else
-    print("[" .. tostring(res) .. "]")
-end
-`
-	luaCode := buildLuaHarness(t, setupLua, scriptToTest, keys, args, trailer)
-	cmd := exec.CommandContext(t.Context(), "/usr/bin/lua", "-e", luaCode)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("lua execution failed: %v, output: %s", err, string(output))
-	}
-
+	output := runLuaHarness(t, "int_array", setupLua, scriptToTest, keys, args, "", "")
 	var parsed []int64
 	if unmarshalErr := jsonv2.Unmarshal(output, &parsed); unmarshalErr != nil {
 		t.Fatalf("failed parsing lua JSON output %q: %v", string(output), unmarshalErr)
@@ -119,26 +48,7 @@ end
 func runLuaWithStringTuple(t *testing.T, setupLua, scriptToTest string, keys, args []string) []string {
 	t.Helper()
 
-	trailer := `
-if type(res) == "table" then
-    local out = "["
-    for i, v in ipairs(res) do
-        if i > 1 then out = out .. "," end
-        out = out .. string.format("%q", tostring(v))
-    end
-    out = out .. "]"
-    print(out)
-else
-    print("[" .. string.format("%q", tostring(res)) .. "]")
-end
-`
-	luaCode := buildLuaHarness(t, setupLua, scriptToTest, keys, args, trailer)
-	cmd := exec.CommandContext(t.Context(), "/usr/bin/lua", "-e", luaCode)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("lua execution failed: %v, output: %s", err, string(output))
-	}
-
+	output := runLuaHarness(t, "string_array", setupLua, scriptToTest, keys, args, "", "")
 	var parsed []string
 	if unmarshalErr := jsonv2.Unmarshal(output, &parsed); unmarshalErr != nil {
 		t.Fatalf("failed parsing lua string JSON output %q: %v", string(output), unmarshalErr)
@@ -149,24 +59,7 @@ end
 func runLuaAndInspectField(t *testing.T, setupLua, scriptToTest string, keys, args []string, inspectKey, inspectField string) (int64, string) {
 	t.Helper()
 
-	trailer := `
-local status = res
-if type(res) == "table" then
-    status = res[1]
-end
-local field_val = ""
-if storage["` + inspectKey + `"] and storage["` + inspectKey + `"]["` + inspectField + `"] ~= nil then
-    field_val = tostring(storage["` + inspectKey + `"]["` + inspectField + `"])
-end
-print(string.format("%d|%s", status, field_val))
-`
-	luaCode := buildLuaHarness(t, setupLua, scriptToTest, keys, args, trailer)
-	cmd := exec.CommandContext(t.Context(), "/usr/bin/lua", "-e", luaCode)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("lua execution failed: %v, output: %s", err, string(output))
-	}
-
+	output := runLuaHarness(t, "inspect_field", setupLua, scriptToTest, keys, args, inspectKey, inspectField)
 	parts := strings.SplitN(strings.TrimSpace(string(output)), "|", luaOutputParts)
 	if len(parts) != luaOutputParts {
 		t.Fatalf("unexpected lua output %q", string(output))

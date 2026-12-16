@@ -15,13 +15,10 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/flexer2006/lateledger/internal/admission"
-	"github.com/flexer2006/lateledger/tests/dockertunnel"
 )
 
 const (
 	integRedisDefaultAddr    = "127.0.0.1:6379"
-	integRedisContainerName  = "lateledger-redis"
-	integRedisContainerPort  = "6379"
 	integRedisOpTimeout      = 5 * time.Second
 	integLargeSafeBalance    = "100000000000000"
 	integLargeSafeRefund     = "500"
@@ -39,15 +36,7 @@ func newLiveRedisClient(t *testing.T) *redis.Client {
 		addr = strings.TrimSpace(os.Getenv("REDIS_ADDR"))
 	}
 	if addr == "" {
-		if dockertunnel.IsTCPReachable(t.Context(), integRedisDefaultAddr) {
-			addr = integRedisDefaultAddr
-		} else {
-			tunnelAddr, err := dockertunnel.StartForTest(t, integRedisContainerName, integRedisContainerPort)
-			if err != nil {
-				t.Fatalf("start local redis tunnel: %v", err)
-			}
-			addr = tunnelAddr
-		}
+		addr = integRedisDefaultAddr
 	}
 
 	rdb := redis.NewClient(new(redis.Options{

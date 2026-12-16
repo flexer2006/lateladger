@@ -1,3 +1,4 @@
+# non-k8s
 apiVersion: 1
 
 prune: true

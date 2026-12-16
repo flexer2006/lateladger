@@ -10,15 +10,23 @@ Admitted events write to a Kafka WAL (`acks=all`), drain idempotently into a Pos
 
 ## Run
 
-Requires Go 1.27.4, PostgreSQL 16+, Redis 8.8+, and Apache Kafka 4.4+. Configuration merges in ascending precedence: `DefaultConfig()` < YAML (`LATELEDGER_CONFIG` or [`deploy/lateledger.yaml`](deploy/lateledger.yaml)) < `LATELEDGER_*` environment variables.
+Requires Go 1.27.5, PostgreSQL 16+, Redis 8.8+, and Apache Kafka 4.4+. Configuration merges in ascending precedence: `DefaultConfig()` < YAML (`LATELEDGER_CONFIG` or [`deploy/lateledger.yaml`](deploy/lateledger.yaml)) < `LATELEDGER_*` environment variables (with `*_FILE` variants reading secrets from mounted files).
 
-Start the compose stack with the required environment variables (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `KAFKA_CLUSTER_ID`, plus compose service credentials/URLs), apply migrations, and start the server:
+Populate secret files under `deploy/secrets/` (or override paths via `*_FILE` environment variables such as `POSTGRES_PASSWORD_FILE`, `LATELEDGER_DATABASE_URL_FILE`, `LATELEDGER_DATABASE_MIGRATION_URL_FILE`, `LATELEDGER_REDIS_PASSWORD_FILE`, `LATELEDGER_AUTH_STATIC_TOKEN_FILE`, `LATELEDGER_AUTH_HMAC_SECRET_FILE`, and `GRAFANA_ADMIN_PASSWORD_FILE`), set the required environment variables, and start the compose stack:
 
 ```bash
-export POSTGRES_DB=lateledger POSTGRES_USER=lateledger POSTGRES_PASSWORD=secret KAFKA_CLUSTER_ID=lateledger-local
+export POSTGRES_DB=lateledger POSTGRES_USER=lateledger KAFKA_CLUSTER_ID=lateledger-local
+export GRAFANA_ADMIN_USER=admin LATELEDGER_REDIS_ADDR=redis:6379 LATELEDGER_KAFKA_BROKERS=kafka:9092
 docker compose -f deploy/compose.yaml up -d
-./bin/lateledger migrate --config deploy/lateledger.yaml
-./bin/lateledger serve --config deploy/lateledger.yaml --mode all
+```
+
+To build and run locally, or run the full local quality gate (`task check`):
+
+```bash
+go build -o lateledger ./cmd/lateledger
+./lateledger migrate --config deploy/lateledger.yaml
+./lateledger serve --config deploy/lateledger.yaml --mode all
+task check
 ```
 
 Build the runtime container image from [`deploy/Dockerfile`](deploy/Dockerfile):

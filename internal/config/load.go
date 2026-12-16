@@ -40,70 +40,77 @@ const (
 	//nolint:gosec // Environment variable name constant, not a hardcoded credential.
 	envAuthStaticToken = "LATELEDGER_AUTH_STATIC_TOKEN"
 	//nolint:gosec // Environment variable name constant, not a hardcoded credential.
-	envAuthHMACSecret          = "LATELEDGER_AUTH_HMAC_SECRET"
-	envAuthRequired            = "LATELEDGER_AUTH_REQUIRED"
-	envDatabaseURL             = "LATELEDGER_DATABASE_URL"
-	envLegacyDatabaseURL       = "DATABASE_URL"
-	envLegacyPostgresURL       = "POSTGRES_URL"
-	envDatabaseMigrationURL    = "LATELEDGER_DATABASE_MIGRATION_URL"
-	envDBMaxConns              = "LATELEDGER_DB_MAX_CONNS"
-	envLegacyDBMaxConns        = "DB_MAX_CONNS"
-	envDBMinConns              = "LATELEDGER_DB_MIN_CONNS"
-	envLegacyMinConns          = "LATELEDGER_MIN_CONNS"
-	envLegacyShortMinConns     = "MIN_CONNS"
-	envLegacyDBMinConns        = "DB_MIN_CONNS"
-	envDBMaxConnLifetime       = "LATELEDGER_DB_MAX_CONN_LIFETIME"
-	envLegacyMaxLifetime       = "LATELEDGER_MAX_LIFETIME"
-	envLegacyShortMaxLifetime  = "MAX_LIFETIME"
-	envLegacyDBMaxConnLifetime = "DB_MAX_CONN_LIFETIME"
-	envDBMaxConnIdleTime       = "LATELEDGER_DB_MAX_CONN_IDLE_TIME"
-	envLegacyMaxIdleTime       = "LATELEDGER_MAX_IDLE_TIME"
-	envLegacyShortMaxIdleTime  = "MAX_IDLE_TIME"
-	envLegacyDBMaxConnIdleTime = "DB_MAX_CONN_IDLE_TIME"
-	envRedisAddr               = "LATELEDGER_REDIS_ADDR"
-	envLegacyRedisAddr         = "REDIS_ADDR"
-	envLegacyRedisURL          = "REDIS_URL"
-	envRedisPassword           = "LATELEDGER_REDIS_PASSWORD"
-	envRedisDB                 = "LATELEDGER_REDIS_DB"
-	envLegacyRedisDB           = "REDIS_DB"
-	envRedisDialTimeout        = "LATELEDGER_REDIS_DIAL_TIMEOUT"
-	envLegacyDialTimeout       = "LATELEDGER_DIAL_TIMEOUT"
-	envLegacyShortDialTimeout  = "DIAL_TIMEOUT"
-	envRedisReadTimeout        = "LATELEDGER_REDIS_READ_TIMEOUT"
-	envLegacyReadTimeout       = "LATELEDGER_READ_TIMEOUT"
-	envLegacyShortReadTimeout  = "READ_TIMEOUT"
-	envRedisWriteTimeout       = "LATELEDGER_REDIS_WRITE_TIMEOUT"
-	envLegacyWriteTimeout      = "LATELEDGER_WRITE_TIMEOUT"
-	envLegacyShortWriteTimeout = "WRITE_TIMEOUT"
-	envRedisEngineTimeout      = "LATELEDGER_REDIS_ENGINE_TIMEOUT"
-	envRedisPoolSize           = "LATELEDGER_REDIS_POOL_SIZE"
-	envLegacyPoolSize          = "LATELEDGER_POOL_SIZE"
-	envLegacyShortPoolSize     = "POOL_SIZE"
-	envLegacyRedisPoolSize     = "REDIS_POOL_SIZE"
-	envCloserInterval          = "LATELEDGER_CLOSER_INTERVAL"
-	envCloserIntervalSec       = "LATELEDGER_CLOSER_INTERVAL_SEC"
-	envCloserWatermarkLag      = "LATELEDGER_CLOSER_WATERMARK_LAG"
-	envCloserGracePeriodSec    = "LATELEDGER_CLOSER_GRACE_PERIOD_SEC"
-	envCloserBatchSize         = "LATELEDGER_CLOSER_BATCH_SIZE"
-	envKafkaTopic              = "LATELEDGER_KAFKA_TOPIC"
-	envKafkaDLQTopic           = "LATELEDGER_KAFKA_DLQ_TOPIC"
-	envKafkaGroup              = "LATELEDGER_KAFKA_GROUP"
-	envKafkaClientID           = "LATELEDGER_KAFKA_CLIENT_ID"
-	envKafkaProducerAcks       = "LATELEDGER_KAFKA_PRODUCER_ACKS"
-	envKafkaCommitTimeout      = "LATELEDGER_KAFKA_COMMIT_TIMEOUT"
-	envKafkaMaxConsumeRetries  = "LATELEDGER_KAFKA_MAX_CONSUME_RETRIES"
-	envKafkaWorkerConcurrency  = "LATELEDGER_KAFKA_WORKER_CONCURRENCY"
-	envKafkaChannelBufferSize  = "LATELEDGER_KAFKA_CHANNEL_BUFFER_SIZE"
-	envKafkaBrokers            = "LATELEDGER_KAFKA_BROKERS"
-	envKafkaBroker             = "LATELEDGER_KAFKA_BROKER"
-	envLegacyKafkaBrokers      = "KAFKA_BROKERS"
-	envTelemetryServiceName    = "LATELEDGER_TELEMETRY_SERVICE_NAME"
-	envTelemetryEnvironment    = "LATELEDGER_TELEMETRY_ENVIRONMENT"
-	envLogLevel                = "LATELEDGER_LOG_LEVEL"
-	envLegacyLogLevel          = "LOG_LEVEL"
-	envOTLPEndpoint            = "LATELEDGER_OTLP_ENDPOINT"
-	envPprofEnabled            = "LATELEDGER_PPROF_ENABLED"
-	envPprofAddr               = "LATELEDGER_PPROF_ADDR"
+	envAuthStaticTokenFile = "LATELEDGER_AUTH_STATIC_TOKEN_FILE"
+	//nolint:gosec // Environment variable name constant, not a hardcoded credential.
+	envAuthHMACSecret = "LATELEDGER_AUTH_HMAC_SECRET"
+	//nolint:gosec // Environment variable name constant, not a hardcoded credential.
+	envAuthHMACSecretFile       = "LATELEDGER_AUTH_HMAC_SECRET_FILE"
+	envAuthRequired             = "LATELEDGER_AUTH_REQUIRED"
+	envDatabaseURL              = "LATELEDGER_DATABASE_URL"
+	envDatabaseURLFile          = "LATELEDGER_DATABASE_URL_FILE"
+	envLegacyDatabaseURL        = "DATABASE_URL"
+	envLegacyPostgresURL        = "POSTGRES_URL"
+	envDatabaseMigrationURL     = "LATELEDGER_DATABASE_MIGRATION_URL"
+	envDatabaseMigrationURLFile = "LATELEDGER_DATABASE_MIGRATION_URL_FILE"
+	envDBMaxConns               = "LATELEDGER_DB_MAX_CONNS"
+	envLegacyDBMaxConns         = "DB_MAX_CONNS"
+	envDBMinConns               = "LATELEDGER_DB_MIN_CONNS"
+	envLegacyMinConns           = "LATELEDGER_MIN_CONNS"
+	envLegacyShortMinConns      = "MIN_CONNS"
+	envLegacyDBMinConns         = "DB_MIN_CONNS"
+	envDBMaxConnLifetime        = "LATELEDGER_DB_MAX_CONN_LIFETIME"
+	envLegacyMaxLifetime        = "LATELEDGER_MAX_LIFETIME"
+	envLegacyShortMaxLifetime   = "MAX_LIFETIME"
+	envLegacyDBMaxConnLifetime  = "DB_MAX_CONN_LIFETIME"
+	envDBMaxConnIdleTime        = "LATELEDGER_DB_MAX_CONN_IDLE_TIME"
+	envLegacyMaxIdleTime        = "LATELEDGER_MAX_IDLE_TIME"
+	envLegacyShortMaxIdleTime   = "MAX_IDLE_TIME"
+	envLegacyDBMaxConnIdleTime  = "DB_MAX_CONN_IDLE_TIME"
+	envRedisAddr                = "LATELEDGER_REDIS_ADDR"
+	envLegacyRedisAddr          = "REDIS_ADDR"
+	envLegacyRedisURL           = "REDIS_URL"
+	envRedisPassword            = "LATELEDGER_REDIS_PASSWORD"
+	envRedisPasswordFile        = "LATELEDGER_REDIS_PASSWORD_FILE"
+	envRedisDB                  = "LATELEDGER_REDIS_DB"
+	envLegacyRedisDB            = "REDIS_DB"
+	envRedisDialTimeout         = "LATELEDGER_REDIS_DIAL_TIMEOUT"
+	envLegacyDialTimeout        = "LATELEDGER_DIAL_TIMEOUT"
+	envLegacyShortDialTimeout   = "DIAL_TIMEOUT"
+	envRedisReadTimeout         = "LATELEDGER_REDIS_READ_TIMEOUT"
+	envLegacyReadTimeout        = "LATELEDGER_READ_TIMEOUT"
+	envLegacyShortReadTimeout   = "READ_TIMEOUT"
+	envRedisWriteTimeout        = "LATELEDGER_REDIS_WRITE_TIMEOUT"
+	envLegacyWriteTimeout       = "LATELEDGER_WRITE_TIMEOUT"
+	envLegacyShortWriteTimeout  = "WRITE_TIMEOUT"
+	envRedisEngineTimeout       = "LATELEDGER_REDIS_ENGINE_TIMEOUT"
+	envRedisPoolSize            = "LATELEDGER_REDIS_POOL_SIZE"
+	envLegacyPoolSize           = "LATELEDGER_POOL_SIZE"
+	envLegacyShortPoolSize      = "POOL_SIZE"
+	envLegacyRedisPoolSize      = "REDIS_POOL_SIZE"
+	envCloserInterval           = "LATELEDGER_CLOSER_INTERVAL"
+	envCloserIntervalSec        = "LATELEDGER_CLOSER_INTERVAL_SEC"
+	envCloserWatermarkLag       = "LATELEDGER_CLOSER_WATERMARK_LAG"
+	envCloserGracePeriodSec     = "LATELEDGER_CLOSER_GRACE_PERIOD_SEC"
+	envCloserBatchSize          = "LATELEDGER_CLOSER_BATCH_SIZE"
+	envKafkaTopic               = "LATELEDGER_KAFKA_TOPIC"
+	envKafkaDLQTopic            = "LATELEDGER_KAFKA_DLQ_TOPIC"
+	envKafkaGroup               = "LATELEDGER_KAFKA_GROUP"
+	envKafkaClientID            = "LATELEDGER_KAFKA_CLIENT_ID"
+	envKafkaProducerAcks        = "LATELEDGER_KAFKA_PRODUCER_ACKS"
+	envKafkaCommitTimeout       = "LATELEDGER_KAFKA_COMMIT_TIMEOUT"
+	envKafkaMaxConsumeRetries   = "LATELEDGER_KAFKA_MAX_CONSUME_RETRIES"
+	envKafkaWorkerConcurrency   = "LATELEDGER_KAFKA_WORKER_CONCURRENCY"
+	envKafkaChannelBufferSize   = "LATELEDGER_KAFKA_CHANNEL_BUFFER_SIZE"
+	envKafkaBrokers             = "LATELEDGER_KAFKA_BROKERS"
+	envKafkaBroker              = "LATELEDGER_KAFKA_BROKER"
+	envLegacyKafkaBrokers       = "KAFKA_BROKERS"
+	envTelemetryServiceName     = "LATELEDGER_TELEMETRY_SERVICE_NAME"
+	envTelemetryEnvironment     = "LATELEDGER_TELEMETRY_ENVIRONMENT"
+	envLogLevel                 = "LATELEDGER_LOG_LEVEL"
+	envLegacyLogLevel           = "LOG_LEVEL"
+	envOTLPEndpoint             = "LATELEDGER_OTLP_ENDPOINT"
+	envPprofEnabled             = "LATELEDGER_PPROF_ENABLED"
+	envPprofAddr                = "LATELEDGER_PPROF_ADDR"
 
 	defaultYAMLOptionExtraCap = 2
 	decimalBase               = 10
@@ -111,6 +118,8 @@ const (
 	brokerSeparator           = ","
 	secondsSuffix             = "s"
 )
+
+var defaultSecretsDir = "/run/secrets"
 
 var defaultConfigCandidates = [...]string{
 	"deploy/lateledger.yaml",
@@ -478,6 +487,79 @@ func (a *envApplier) str(key string, dst *string) {
 	}
 }
 
+type strEnvBinding struct {
+	dst *string
+	key string
+}
+
+func readSecretFile(path string) (string, error) {
+	clean := filepath.Clean(path)
+	dir := filepath.Dir(clean)
+	base := filepath.Base(clean)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("secret file %q: %w", path, err)
+	}
+	defer func() {
+		_ = root.Close()
+	}()
+	fi, err := root.Stat(base)
+	if err != nil {
+		return "", fmt.Errorf("secret file %q: %w", path, err)
+	}
+	if fi.IsDir() {
+		return "", fmt.Errorf("secret file %q is a directory", path)
+	}
+	data, err := root.ReadFile(base)
+	if err != nil {
+		return "", fmt.Errorf("secret file %q: %w", path, err)
+	}
+	return strings.TrimRight(string(data), "\r\n"), nil
+}
+
+func (a *envApplier) applySecret(envKey, fileEnvKey string, dst *string, allowEmpty bool) {
+	if a.err != nil {
+		return
+	}
+	if filePath, ok := os.LookupEnv(fileEnvKey); ok && strings.TrimSpace(filePath) != "" {
+		val, err := readSecretFile(filePath)
+		if err != nil {
+			a.err = fmt.Errorf("config env %s: %w", fileEnvKey, err)
+			return
+		}
+		*dst = val
+		return
+	}
+	if allowEmpty {
+		if val, ok := os.LookupEnv(envKey); ok {
+			*dst = val
+			return
+		}
+	} else if val, _, ok := lookupCanonicalEnv(envKey); ok {
+		*dst = val
+		return
+	}
+	if defaultSecretsDir != "" {
+		candidate := filepath.Join(defaultSecretsDir, strings.ToLower(envKey))
+		if _, err := statRegularFile(candidate); err == nil {
+			val, readErr := readSecretFile(candidate)
+			if readErr != nil {
+				a.err = readErr
+				return
+			}
+			*dst = val
+		}
+	}
+}
+
+func (a *envApplier) secret(envKey, fileEnvKey string, dst *string) {
+	a.applySecret(envKey, fileEnvKey, dst, false)
+}
+
+func (a *envApplier) secretAllowEmpty(envKey, fileEnvKey string, dst *string) {
+	a.applySecret(envKey, fileEnvKey, dst, true)
+}
+
 func (a *envApplier) strAllowEmpty(key string, dst *string) {
 	if a.err != nil {
 		return
@@ -537,6 +619,21 @@ func parseDurationEnv(val string) (time.Duration, error) {
 	return 0, errors.New("invalid duration")
 }
 
+func applyAuthEnv(a *envApplier, cfg *AuthConfig) {
+	for _, b := range [...]strEnvBinding{
+		{&cfg.Mode, envAuthMode},
+		{&cfg.Issuer, envAuthIssuer},
+		{&cfg.Audience, envAuthAudience},
+		{&cfg.JWKSURL, envAuthJWKSURL},
+		{&cfg.APIKeyHeader, envAuthAPIKeyHeader},
+	} {
+		a.str(b.key, b.dst)
+	}
+	a.secretAllowEmpty(envAuthStaticToken, envAuthStaticTokenFile, &cfg.StaticToken)
+	a.secretAllowEmpty(envAuthHMACSecret, envAuthHMACSecretFile, &cfg.HMACSecret)
+	a.bool(envAuthRequired, &cfg.Required)
+}
+
 func applyServerEnv(a *envApplier, cfg *ServerConfig) {
 	a.str(envGRPCHost, &cfg.Host)
 	a.int(envGRPCPort, &cfg.GRPCPort)
@@ -549,19 +646,12 @@ func applyServerEnv(a *envApplier, cfg *ServerConfig) {
 	a.str(envTLSClientCAFile, &cfg.TLS.ClientCAFile)
 	a.bool(envTLSRequireClientCert, &cfg.TLS.RequireClientCert)
 	a.bool(envTLSInsecureDevPlaintext, &cfg.TLS.InsecureDevPlaintext)
-	a.str(envAuthMode, &cfg.Auth.Mode)
-	a.str(envAuthIssuer, &cfg.Auth.Issuer)
-	a.str(envAuthAudience, &cfg.Auth.Audience)
-	a.str(envAuthJWKSURL, &cfg.Auth.JWKSURL)
-	a.str(envAuthAPIKeyHeader, &cfg.Auth.APIKeyHeader)
-	a.strAllowEmpty(envAuthStaticToken, &cfg.Auth.StaticToken)
-	a.strAllowEmpty(envAuthHMACSecret, &cfg.Auth.HMACSecret)
-	a.bool(envAuthRequired, &cfg.Auth.Required)
+	applyAuthEnv(a, &cfg.Auth)
 }
 
 func applyDatabaseEnv(a *envApplier, cfg *DatabaseConfig) {
-	a.str(envDatabaseURL, &cfg.URL)
-	a.str(envDatabaseMigrationURL, &cfg.MigrationURL)
+	a.secret(envDatabaseURL, envDatabaseURLFile, &cfg.URL)
+	a.secret(envDatabaseMigrationURL, envDatabaseMigrationURLFile, &cfg.MigrationURL)
 	a.int32(envDBMaxConns, &cfg.MaxConns)
 	a.int32(envDBMinConns, &cfg.MinConns)
 	a.duration(envDBMaxConnLifetime, &cfg.MaxConnLifetime)
@@ -570,7 +660,7 @@ func applyDatabaseEnv(a *envApplier, cfg *DatabaseConfig) {
 
 func applyRedisEnv(a *envApplier, cfg *RedisConfig) {
 	a.str(envRedisAddr, &cfg.Addr)
-	a.strAllowEmpty(envRedisPassword, &cfg.Password)
+	a.secretAllowEmpty(envRedisPassword, envRedisPasswordFile, &cfg.Password)
 	a.int(envRedisDB, &cfg.DB)
 	a.duration(envRedisDialTimeout, &cfg.DialTimeout)
 	a.duration(envRedisReadTimeout, &cfg.ReadTimeout)
