@@ -101,17 +101,37 @@ linters:
           list-mode: strict
           files:
             - "**/internal/domain/**.go"
+            - "!**/internal/domain/*_test.go"
           allow:
             - $gostd
             - "github.com/flexer2006/lateledger/internal/domain"
+
+        domain-layer-tests:
+          list-mode: strict
+          files:
+            - "**/internal/domain/*_test.go"
+          allow:
+            - $gostd
+            - "github.com/flexer2006/lateledger/internal/domain"
+            - "go.uber.org/goleak"
 
         config-layer:
           list-mode: strict
           files:
             - "**/internal/config/**.go"
+            - "!**/internal/config/*_test.go"
           allow:
             - $gostd
             - "go.uber.org/config"
+
+        config-layer-tests:
+          list-mode: strict
+          files:
+            - "**/internal/config/*_test.go"
+          allow:
+            - $gostd
+            - "go.uber.org/config"
+            - "go.uber.org/goleak"
 
     errcheck:
       check-type-assertions: true

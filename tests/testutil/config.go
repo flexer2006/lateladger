@@ -11,36 +11,29 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexer2006/lateledger/internal/config"
 	"github.com/flexer2006/lateledger/internal/postgres"
-	"github.com/flexer2006/lateledger/tests/dockertunnel"
 )
 
 const (
 	maxModuleSearchDepth = 12
+	tcpProbeTimeout      = 150 * time.Millisecond
 
 	loopbackEphemeralAddr = "127.0.0.1:0"
 	networkTCP            = "tcp"
-	postgresURIScheme     = "postgres"
-	postgresSSLDisable    = "sslmode=disable"
 	deployDirName         = "deploy"
 	deployYAMLFile        = "lateledger.yaml"
 	goModFileName         = "go.mod"
 
-	defaultComposeHost           = "127.0.0.1"
-	defaultPostgresPort          = "5432"
-	defaultPostgresContainerName = "lateledger-postgres"
-	defaultRedisPort             = "6379"
-	defaultRedisContainerName    = "lateledger-redis"
-	defaultKafkaExternalPort     = "9094"
-	defaultKafkaContainerName    = "lateledger-kafka"
-	defaultKafkaInternalPort     = "9092"
+	defaultComposeHost       = "127.0.0.1"
+	defaultRedisPort         = "6379"
+	defaultKafkaExternalPort = "9094"
 
 	placeholderOpen          = "${"
 	placeholderReplacePrefix = "replace-with-"
 	commaSep                 = ","
-	slashPrefix              = "/"
 	uriSchemeSep             = "://"
 
 	envMigrationURL          = "LATELEDGER_DATABASE_MIGRATION_URL"
@@ -55,18 +48,9 @@ const (
 	envLegacyKafkaBrokers    = "KAFKA_BROKERS"
 	envBindHost              = "BIND_HOST"
 	envPostgresHostPort      = "POSTGRES_HOST_PORT"
-	envPostgresContainerName = "POSTGRES_CONTAINER_NAME"
-	envPostgresPort          = "POSTGRES_PORT"
-	envPostgresUser          = "POSTGRES_USER"
-	envPostgresPassword      = "POSTGRES_PASSWORD" //nolint:gosec // Environment variable name constant, not a hardcoded credential.
-	envPostgresDB            = "POSTGRES_DB"
 	envRedisHostPort         = "REDIS_HOST_PORT"
-	envRedisContainerName    = "REDIS_CONTAINER_NAME"
-	envRedisPort             = "REDIS_PORT"
 	envKafkaExternalHost     = "KAFKA_EXTERNAL_HOST"
 	envKafkaExternalHostPort = "KAFKA_EXTERNAL_HOST_PORT"
-	envKafkaContainerName    = "KAFKA_CONTAINER_NAME"
-	envKafkaInternalPort     = "KAFKA_INTERNAL_PORT"
 )
 
 func ModuleRoot(tb testing.TB) string {
@@ -103,34 +87,7 @@ func ResolvePostgresURL() string {
 		return val
 	}
 
-	if dsn := resolveDockerPostgresURL(); dsn != "" {
-		return dsn
-	}
-
 	return ResolveAppPostgresURL()
-}
-
-func resolveEndpointWithTunnel(
-	ctx context.Context,
-	host, port, containerName, containerPort string,
-) string {
-	if host != "" && port != "" {
-		addr := net.JoinHostPort(host, port)
-		if dockertunnel.IsTCPReachable(ctx, addr) {
-			return addr
-		}
-	}
-	targetPort := cmp.Or(containerPort, port)
-	if containerName != "" && targetPort != "" {
-		if tunnelAddr, err := dockertunnel.Ensure(ctx, containerName, targetPort); err == nil {
-			return tunnelAddr
-		}
-	}
-	if host != "" && port != "" {
-		return net.JoinHostPort(host, port)
-	}
-
-	return ""
 }
 
 func ResolveAppPostgresURL() string {
@@ -150,19 +107,6 @@ func ResolveAppPostgresURL() string {
 			pgCfg.Port = parsed
 		}
 	}
-	resolved := resolveEndpointWithTunnel(
-		context.Background(),
-		pgCfg.Host,
-		strconv.Itoa(pgCfg.Port),
-		cmp.Or(lookupEnvFirst(envPostgresContainerName), defaultPostgresContainerName),
-		cmp.Or(lookupEnvFirst(envPostgresPort), defaultPostgresPort),
-	)
-	if h, pStr, splitErr := net.SplitHostPort(resolved); splitErr == nil {
-		if p, pErr := strconv.Atoi(pStr); pErr == nil && p > 0 {
-			pgCfg.Host = h
-			pgCfg.Port = p
-		}
-	}
 
 	return pgCfg.DSN()
 }
@@ -175,12 +119,9 @@ func ResolveRedisAddr() string {
 		return val
 	}
 
-	return resolveEndpointWithTunnel(
-		context.Background(),
+	return net.JoinHostPort(
 		cmp.Or(lookupEnvFirst(envBindHost), defaultComposeHost),
 		cmp.Or(lookupEnvFirst(envRedisHostPort), defaultRedisPort),
-		cmp.Or(lookupEnvFirst(envRedisContainerName), defaultRedisContainerName),
-		cmp.Or(lookupEnvFirst(envRedisPort), defaultRedisPort),
 	)
 }
 
@@ -198,53 +139,20 @@ func resolveKafkaBrokersCtx(ctx context.Context) string {
 	}
 
 	host := cmp.Or(lookupEnvFirst(envKafkaExternalHost), lookupEnvFirst(envBindHost), defaultComposeHost)
-	return resolveEndpointWithTunnel(
-		ctx,
-		host,
-		cmp.Or(lookupEnvFirst(envKafkaExternalHostPort), defaultKafkaExternalPort),
-		cmp.Or(lookupEnvFirst(envKafkaContainerName), defaultKafkaContainerName),
-		cmp.Or(lookupEnvFirst(envKafkaInternalPort), defaultKafkaInternalPort),
-	)
+	port := cmp.Or(lookupEnvFirst(envKafkaExternalHostPort), defaultKafkaExternalPort)
+	return net.JoinHostPort(host, port)
 }
 
-func resolveDockerPostgresURL() string {
-	containerName := cmp.Or(lookupEnvFirst(envPostgresContainerName), defaultPostgresContainerName)
-	envMap, err := dockertunnel.InspectEnv(context.Background(), containerName)
+func isTCPReachable(parentCtx context.Context, addr string) bool {
+	ctx, cancel := context.WithTimeout(parentCtx, tcpProbeTimeout)
+	defer cancel()
+
+	conn, err := new(net.Dialer{Timeout: tcpProbeTimeout}).DialContext(ctx, networkTCP, addr)
 	if err != nil {
-		return ""
+		return false
 	}
-
-	user := envMap[envPostgresUser]
-	pass := envMap[envPostgresPassword]
-	dbName := envMap[envPostgresDB]
-	if user == "" || pass == "" || dbName == "" {
-		return ""
-	}
-
-	hostPort := resolveEndpointWithTunnel(
-		context.Background(),
-		cmp.Or(lookupEnvFirst(envBindHost), defaultComposeHost),
-		cmp.Or(lookupEnvFirst(envPostgresHostPort), defaultPostgresPort),
-		containerName,
-		cmp.Or(lookupEnvFirst(envPostgresPort), defaultPostgresPort),
-	)
-	if hostPort == "" {
-		return ""
-	}
-
-	u := new(url.URL{
-		Scheme:   postgresURIScheme,
-		User:     url.UserPassword(user, pass),
-		Host:     hostPort,
-		Path:     slashPrefix + dbName,
-		RawQuery: postgresSSLDisable,
-	})
-
-	return u.String()
-}
-
-func closeDockerTunnels() {
-	dockertunnel.CloseAll()
+	_ = conn.Close()
+	return true
 }
 
 func isEndpointSettingReachableCtx(ctx context.Context, val string) bool {
@@ -253,11 +161,11 @@ func isEndpointSettingReachableCtx(ctx context.Context, val string) bool {
 		if err != nil || u.Host == "" {
 			return false
 		}
-		return dockertunnel.IsTCPReachable(ctx, u.Host)
+		return isTCPReachable(ctx, u.Host)
 	}
 	for part := range strings.SplitSeq(val, commaSep) {
 		addr := strings.TrimSpace(part)
-		if addr != "" && dockertunnel.IsTCPReachable(ctx, addr) {
+		if addr != "" && isTCPReachable(ctx, addr) {
 			return true
 		}
 	}

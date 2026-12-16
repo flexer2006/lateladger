@@ -29,7 +29,7 @@ ARG OCI_REVISION=unknown
 ARG OCI_CREATED=unknown
 
 LABEL org.opencontainers.image.title="lateledger" \
-      org.opencontainers.image.description="Lateledger High-Assurance Financial Quota & Window Closure Engine" \
+      org.opencontainers.image.description="Lateledger Financial Quota & Window Closure Engine" \
       org.opencontainers.image.source="https://github.com/flexer2006/lateledger" \
       org.opencontainers.image.vendor="flexer2006" \
       org.opencontainers.image.licenses="MIT" \

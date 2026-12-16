@@ -277,7 +277,6 @@ func TestE2E_MidFlightGracefulShutdownDrain(t *testing.T) {
 		drainDone <- handler.Drain(drainCtx)
 	}()
 
-	// Verify Drain does not finish before the in-flight RPC completes.
 	select {
 	case err := <-drainDone:
 		t.Fatalf("drain completed prematurely while RPC was in flight: %v", err)
@@ -319,13 +318,11 @@ func TestE2E_HandlerPanicIsolation_UnaryAndStream(t *testing.T) {
 
 	_, client := startE2ELoopbackServer(t, handler)
 
-	// Unary panic must be isolated to codes.Internal.
 	_, unaryErr := client.IngestUsage(t.Context(), newE2EIngestRequest(tenantID, "acc-panic", "idem-panic-unary", 10))
 	if status.Code(unaryErr) != codes.Internal {
 		t.Fatalf("expected codes.Internal on unary panic, got %v", unaryErr)
 	}
 
-	// Stream panic must be isolated to codes.Internal.
 	stream, err := client.IngestStream(t.Context())
 	if err != nil {
 		t.Fatalf("IngestStream open failed: %v", err)
@@ -345,7 +342,6 @@ func TestE2E_HandlerPanicIsolation_UnaryAndStream(t *testing.T) {
 		t.Fatalf("expected codes.Internal on stream panic, got %v", streamErr)
 	}
 
-	// Server must remain healthy for subsequent requests after panics.
 	shouldPanic.Store(false)
 	resp, okErr := client.IngestUsage(t.Context(), newE2EIngestRequest(tenantID, "acc-panic", "idem-post-panic", 10))
 	if okErr != nil {

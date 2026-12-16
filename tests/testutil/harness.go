@@ -706,7 +706,6 @@ func CloseSharedFixtures() {
 	if dbPool != nil {
 		dbPool.Close()
 	}
-	closeDockerTunnels()
 	if lockRel != nil {
 		lockRel()
 	}

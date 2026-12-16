@@ -11,6 +11,22 @@ volumes:
   prometheus_data:
   grafana_data:
 
+secrets:
+  postgres_password:
+    file: ${POSTGRES_PASSWORD_FILE:-./secrets/postgres_password}
+  grafana_admin_password:
+    file: ${GRAFANA_ADMIN_PASSWORD_FILE:-./secrets/grafana_admin_password}
+  lateledger_database_url:
+    file: ${LATELEDGER_DATABASE_URL_FILE:-./secrets/lateledger_database_url}
+  lateledger_database_migration_url:
+    file: ${LATELEDGER_DATABASE_MIGRATION_URL_FILE:-./secrets/lateledger_database_migration_url}
+  lateledger_redis_password:
+    file: ${LATELEDGER_REDIS_PASSWORD_FILE:-./secrets/lateledger_redis_password}
+  lateledger_auth_static_token:
+    file: ${LATELEDGER_AUTH_STATIC_TOKEN_FILE:-./secrets/lateledger_auth_static_token}
+  lateledger_auth_hmac_secret:
+    file: ${LATELEDGER_AUTH_HMAC_SECRET_FILE:-./secrets/lateledger_auth_hmac_secret}
+
 x-common-hardening: &common-hardening
   restart: unless-stopped
   platform: ${TARGET_PLATFORM:-linux/amd64}
@@ -49,7 +65,9 @@ services:
       PGPORT: ${POSTGRES_PORT:-5432}
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
     ports:
       - "${BIND_HOST:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}:${POSTGRES_PORT:-5432}"
     volumes:
@@ -205,11 +223,13 @@ services:
     environment:
       GF_SERVER_HTTP_PORT: ${GRAFANA_PORT:-3000}
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?GRAFANA_ADMIN_USER must be set}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_USERS_ALLOW_SIGN_UP: ${GRAFANA_ALLOW_SIGN_UP:-false}
       GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS_ENABLED:-false}
       GF_AUTH_ANONYMOUS_ORG_ROLE: ${GRAFANA_ANONYMOUS_ROLE:-Viewer}
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
+    secrets:
+      - grafana_admin_password
     ports:
       - "${BIND_HOST:-127.0.0.1}:${GRAFANA_HOST_PORT:-3000}:${GRAFANA_PORT:-3000}"
     volumes:
@@ -251,9 +271,10 @@ services:
     environment:
       GOTOOLCHAIN: local
       LATELEDGER_CONFIG: /etc/lateledger/lateledger.yaml
-      LATELEDGER_DATABASE_MIGRATION_URL: ${LATELEDGER_DATABASE_MIGRATION_URL:?LATELEDGER_DATABASE_MIGRATION_URL must be set}
+      LATELEDGER_DATABASE_MIGRATION_URL_FILE: /run/secrets/lateledger_database_migration_url
       POSTGRES_APP_USER: ${POSTGRES_APP_USER:-lateledger_app}
-      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-}
+    secrets:
+      - lateledger_database_migration_url
     volumes:
       - ./lateledger.yaml:/etc/lateledger/lateledger.yaml:ro
     depends_on:
@@ -291,13 +312,20 @@ services:
       LATELEDGER_GRPC_PORT: ${LATELEDGER_GRPC_PORT:-8443}
       LATELEDGER_METRICS_PORT: ${LATELEDGER_METRICS_PORT:-9090}
       LATELEDGER_GRACEFUL_TIMEOUT: ${LATELEDGER_GRACEFUL_TIMEOUT:-15s}
-      LATELEDGER_DATABASE_URL: ${LATELEDGER_DATABASE_URL:?LATELEDGER_DATABASE_URL must be set}
+      LATELEDGER_DATABASE_URL_FILE: /run/secrets/lateledger_database_url
       LATELEDGER_REDIS_ADDR: ${LATELEDGER_REDIS_ADDR:?LATELEDGER_REDIS_ADDR must be set}
-      LATELEDGER_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      LATELEDGER_REDIS_PASSWORD_FILE: /run/secrets/lateledger_redis_password
+      LATELEDGER_AUTH_STATIC_TOKEN_FILE: /run/secrets/lateledger_auth_static_token
+      LATELEDGER_AUTH_HMAC_SECRET_FILE: /run/secrets/lateledger_auth_hmac_secret
       LATELEDGER_KAFKA_BROKERS: ${LATELEDGER_KAFKA_BROKERS:?LATELEDGER_KAFKA_BROKERS must be set}
       LATELEDGER_TELEMETRY_ENVIRONMENT: ${LATELEDGER_TELEMETRY_ENVIRONMENT:-production}
       LATELEDGER_LOG_LEVEL: ${LATELEDGER_LOG_LEVEL:-info}
       LATELEDGER_OTLP_ENDPOINT: ${LATELEDGER_OTLP_ENDPOINT:-}
+    secrets:
+      - lateledger_database_url
+      - lateledger_redis_password
+      - lateledger_auth_static_token
+      - lateledger_auth_hmac_secret
     volumes:
       - ./lateledger.yaml:/etc/lateledger/lateledger.yaml:ro
     stop_signal: SIGTERM

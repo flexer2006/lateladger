@@ -26,7 +26,6 @@ func recoverToStatus(ctx context.Context, logger *zap.Logger, method string, r a
 	return status.Error(codes.Internal, errMsgInternalPanic)
 }
 
-// RecoveryUnaryServerInterceptor isolates panics in unary gRPC handlers to codes.Internal.
 func RecoveryUnaryServerInterceptor(logger *zap.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
 		defer func() {
@@ -39,7 +38,6 @@ func RecoveryUnaryServerInterceptor(logger *zap.Logger) grpc.UnaryServerIntercep
 	}
 }
 
-// RecoveryStreamServerInterceptor isolates panics in streaming gRPC handlers to codes.Internal.
 func RecoveryStreamServerInterceptor(logger *zap.Logger) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) (err error) {
 		defer func() {
