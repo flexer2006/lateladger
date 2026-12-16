@@ -1,0 +1,46 @@
+mode: ${LATELEDGER_MODE:all}
+
+server:
+  host: ${LATELEDGER_GRPC_HOST:0.0.0.0}
+  grpc_port: ${LATELEDGER_GRPC_PORT:8443}
+  metrics_port: ${LATELEDGER_METRICS_PORT:9090}
+  shutdown_timeout: ${LATELEDGER_GRACEFUL_TIMEOUT:15s}
+  max_stream_batch: ${LATELEDGER_MAX_STREAM_BATCH:1000}
+
+database:
+  url: ${LATELEDGER_DATABASE_URL:""}
+  migration_url: ${LATELEDGER_DATABASE_MIGRATION_URL:""}
+  max_conns: ${LATELEDGER_DB_MAX_CONNS:25}
+  min_conns: ${LATELEDGER_DB_MIN_CONNS:5}
+  max_conn_lifetime: ${LATELEDGER_DB_MAX_CONN_LIFETIME:15m}
+  max_conn_idle_time: ${LATELEDGER_DB_MAX_CONN_IDLE_TIME:5m}
+
+redis:
+  addr: ${LATELEDGER_REDIS_ADDR:""}
+  password: ${LATELEDGER_REDIS_PASSWORD:""}
+  db: ${LATELEDGER_REDIS_DB:0}
+  dial_timeout: ${LATELEDGER_REDIS_DIAL_TIMEOUT:5s}
+  read_timeout: ${LATELEDGER_REDIS_READ_TIMEOUT:5s}
+  write_timeout: ${LATELEDGER_REDIS_WRITE_TIMEOUT:5s}
+  pool_size: ${LATELEDGER_REDIS_POOL_SIZE:20}
+
+kafka:
+  brokers: []
+  topic: ${LATELEDGER_KAFKA_TOPIC:lateledger.usage.events.v1}
+  consumer_group: ${LATELEDGER_KAFKA_GROUP:lateledger-consumer-group-v1}
+  client_id: ${LATELEDGER_KAFKA_CLIENT_ID:lateledger-app}
+  producer_acks: ${LATELEDGER_KAFKA_PRODUCER_ACKS:all}
+  commit_timeout: ${LATELEDGER_KAFKA_COMMIT_TIMEOUT:5s}
+
+closer:
+  interval: ${LATELEDGER_CLOSER_INTERVAL:60s}
+  watermark_lag: ${LATELEDGER_CLOSER_WATERMARK_LAG:900s}
+  batch_size: ${LATELEDGER_CLOSER_BATCH_SIZE:500}
+
+telemetry:
+  service_name: ${LATELEDGER_TELEMETRY_SERVICE_NAME:lateledger}
+  environment: ${LATELEDGER_TELEMETRY_ENVIRONMENT:production}
+  log_level: ${LATELEDGER_LOG_LEVEL:info}
+  otlp_endpoint: ${LATELEDGER_OTLP_ENDPOINT:""}
+  pprof_enabled: ${LATELEDGER_PPROF_ENABLED:false}
+  pprof_addr: ${LATELEDGER_PPROF_ADDR:""}
