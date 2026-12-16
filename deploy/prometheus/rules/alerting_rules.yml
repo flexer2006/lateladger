@@ -1,0 +1,103 @@
+groups:
+  - name: lateledger.alerts
+    interval: 5s
+    rules:
+      - alert: LateledgerProbeUnready
+        expr: up{job="lateledger"} == 0
+        for: 15s
+        labels:
+          severity: critical
+          runbook: 01-service-health
+        annotations:
+          summary: Lateledger telemetry endpoint is unreachable
+          description: Prometheus scrape target lateledger has been down for more than 15 seconds.
+
+      - alert: LateledgerHighInternalErrorRate
+        expr: ((sum(rate(lateledger_grpc_requests_total{code=~"13|14"}[2m])) or vector(0)) / (sum(rate(lateledger_grpc_requests_total[2m])) > 0)) > 0.005
+        for: 2m
+        labels:
+          severity: critical
+          runbook: 01-service-health
+        annotations:
+          summary: High gRPC Internal or Unavailable error rate
+          description: Non-client gRPC error ratio (codes 13/14) exceeded 0.5% for 2 minutes.
+
+      - alert: LateledgerHotPathSLABreach
+        expr: histogram_quantile(0.99, sum by (le) (rate(lateledger_grpc_request_duration_seconds_bucket[1m]))) > 0.005 and on() max(lateledger_redis_circuit_breaker_state{resource="redis"}) == 0
+        for: 1m
+        labels:
+          severity: warning
+          runbook: 01-service-health
+        annotations:
+          summary: gRPC ingest P99 latency breached 5ms Redis hot-path SLA
+          description: P99 ingest latency exceeded 5ms while Redis circuit breaker is CLOSED.
+
+      - alert: LateledgerDegradedSLABreach
+        expr: histogram_quantile(0.99, sum by (le) (rate(lateledger_grpc_request_duration_seconds_bucket[1m]))) > 0.035 and on() max(lateledger_redis_circuit_breaker_state{resource="redis"}) == 2
+        for: 1m
+        labels:
+          severity: warning
+          runbook: 01-service-health
+        annotations:
+          summary: gRPC ingest P99 latency breached 35ms degraded PostgreSQL SLA
+          description: P99 ingest latency exceeded 35ms during PostgreSQL pessimistic fallback.
+
+      - alert: LateledgerRedisCircuitOpen
+        expr: max by (resource) (lateledger_redis_circuit_breaker_state{resource="redis"}) == 2
+        for: 15s
+        labels:
+          severity: warning
+          runbook: 02-redis-degradation-failover
+        annotations:
+          summary: Redis circuit breaker is OPEN (degraded to PostgreSQL)
+          description: Admission engine has tripped to PostgreSQL pessimistic fallback per INV-05.
+
+      - alert: LateledgerKafkaProduceErrors
+        expr: sum by (topic) (rate(lateledger_kafka_produced_events_total{status="error"}[1m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          runbook: 01-service-health
+        annotations:
+          summary: Kafka WAL produce errors detected
+          description: Synchronous Kafka WAL produce failures observed on topic {{ $labels.topic }}.
+
+      - alert: LateledgerKafkaConsumerLagHigh
+        expr: sum by (topic) (lateledger_kafka_consumer_lag) > 5000
+        for: 3m
+        labels:
+          severity: warning
+          runbook: 03-epoch-and-lag
+        annotations:
+          summary: Kafka consumer lag exceeds 5000 records
+          description: Aggregate consumer lag on topic {{ $labels.topic }} exceeded 5000 records for 3 minutes.
+
+      - alert: LateledgerKafkaConsumerLagCritical
+        expr: sum by (topic) (lateledger_kafka_consumer_lag) > 10000
+        for: 2m
+        labels:
+          severity: critical
+          runbook: 03-epoch-and-lag
+        annotations:
+          summary: Kafka consumer lag exceeds 10000 records
+          description: Aggregate consumer lag on topic {{ $labels.topic }} exceeded 10000 records for 2 minutes.
+
+      - alert: LateledgerWindowClosureLagHigh
+        expr: lateledger_closer_window_closure_lag_seconds > 300
+        for: 2m
+        labels:
+          severity: warning
+          runbook: 04-event-rejection-and-late-adjustments
+        annotations:
+          summary: Billing window closure lag exceeds 300 seconds
+          description: Closer daemon window closure lag exceeded 5 minutes beyond watermark.
+
+      - alert: LateledgerCloserRetriesHigh
+        expr: rate(lateledger_closer_retries_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+          runbook: 01-service-health
+        annotations:
+          summary: Elevated billing window closure serialization retries
+          description: Closer daemon is experiencing frequent PostgreSQL serialization retries.

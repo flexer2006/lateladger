@@ -1,0 +1,36 @@
+groups:
+  - name: lateledger.recording
+    interval: 5s
+    rules:
+      - record: lateledger:grpc_requests:rate1m
+        expr: sum by (method, status, code) (rate(lateledger_grpc_requests_total[1m]))
+      - record: lateledger:grpc_system_error_ratio:2m
+        expr: (sum(rate(lateledger_grpc_requests_total{code=~"13|14"}[2m])) or vector(0)) / (sum(rate(lateledger_grpc_requests_total[2m])) > 0)
+      - record: lateledger:grpc_request_duration_seconds:p50
+        expr: histogram_quantile(0.50, sum by (le, method) (rate(lateledger_grpc_request_duration_seconds_bucket[1m])))
+      - record: lateledger:grpc_request_duration_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le, method) (rate(lateledger_grpc_request_duration_seconds_bucket[1m])))
+      - record: lateledger:grpc_request_duration_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le, method) (rate(lateledger_grpc_request_duration_seconds_bucket[1m])))
+      - record: lateledger:grpc_429_rejections:rate1m
+        expr: sum by (reason) (rate(lateledger_grpc_429_rejections_total[1m]))
+      - record: lateledger:ingest_admitted_events:rate1m
+        expr: sum by (method) (rate(lateledger_ingest_admitted_events_total[1m]))
+      - record: lateledger:admission_duration_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le, mode) (rate(lateledger_admission_duration_seconds_bucket[1m])))
+      - record: lateledger:admission_fallback:rate1m
+        expr: sum by (reason) (rate(lateledger_admission_fallback_total[1m]))
+      - record: lateledger:kafka_produced_events:rate1m
+        expr: sum by (topic, status) (rate(lateledger_kafka_produced_events_total[1m]))
+      - record: lateledger:kafka_produce_duration_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le, topic) (rate(lateledger_kafka_produce_duration_seconds_bucket[1m])))
+      - record: lateledger:kafka_consumed_records:rate1m
+        expr: sum by (topic) (rate(lateledger_kafka_consumed_records_total[1m]))
+      - record: lateledger:kafka_batch_duration_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le, topic) (rate(lateledger_kafka_batch_duration_seconds_bucket[1m])))
+      - record: lateledger:kafka_deduplicated_events:rate1m
+        expr: sum by (reason) (rate(lateledger_kafka_deduplicated_events_total[1m]))
+      - record: lateledger:kafka_consumer_lag:total
+        expr: sum by (topic) (lateledger_kafka_consumer_lag)
+      - record: lateledger:closer_evaluation_duration_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(lateledger_closer_evaluation_duration_seconds_bucket[5m])))

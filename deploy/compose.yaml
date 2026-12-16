@@ -1,0 +1,319 @@
+name: ${COMPOSE_PROJECT_NAME:-lateledger}
+
+networks:
+  lateledger-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  kafka_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:
+
+x-common-hardening: &common-hardening
+  restart: unless-stopped
+  platform: ${TARGET_PLATFORM:-linux/amd64}
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "${LOG_MAX_SIZE:-10m}"
+      max-file: "${LOG_MAX_FILE:-3}"
+  networks:
+    - lateledger-net
+
+services:
+  postgres:
+    <<: *common-hardening
+    image: postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+    container_name: ${POSTGRES_CONTAINER_NAME:-lateledger-postgres}
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=16m
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    cpus: ${POSTGRES_CPUS:-1.0}
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
+    memswap_limit: ${POSTGRES_MEM_LIMIT:-512m}
+    pids_limit: ${POSTGRES_PIDS_LIMIT:-256}
+    environment:
+      PGPORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}:${POSTGRES_PORT:-5432}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -p $${PGPORT}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  kafka:
+    <<: *common-hardening
+    image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+    container_name: ${KAFKA_CONTAINER_NAME:-lateledger-kafka}
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cpus: ${KAFKA_CPUS:-1.5}
+    mem_limit: ${KAFKA_MEM_LIMIT:-1024m}
+    memswap_limit: ${KAFKA_MEM_LIMIT:-1024m}
+    pids_limit: ${KAFKA_PIDS_LIMIT:-512}
+    environment:
+      KAFKA_NODE_ID: ${KAFKA_NODE_ID:-1}
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: ${KAFKA_NODE_ID:-1}@${KAFKA_HOST:-kafka}:${KAFKA_CONTROLLER_PORT:-9093}
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:${KAFKA_INTERNAL_PORT:-9092},EXTERNAL://0.0.0.0:${KAFKA_EXTERNAL_PORT:-9094},CONTROLLER://0.0.0.0:${KAFKA_CONTROLLER_PORT:-9093}
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_HOST:-kafka}:${KAFKA_INTERNAL_PORT:-9092},EXTERNAL://${KAFKA_EXTERNAL_HOST:-127.0.0.1}:${KAFKA_EXTERNAL_PORT:-9094}
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CLUSTER_ID: ${KAFKA_CLUSTER_ID:?KAFKA_CLUSTER_ID must be set}
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR:-1}
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR:-1}
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: ${KAFKA_MIN_ISR:-1}
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: ${KAFKA_REBALANCE_DELAY_MS:-0}
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: ${KAFKA_AUTO_CREATE_TOPICS:-true}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${KAFKA_INTERNAL_HOST_PORT:-9092}:${KAFKA_INTERNAL_PORT:-9092}"
+      - "${BIND_HOST:-127.0.0.1}:${KAFKA_EXTERNAL_HOST_PORT:-9094}:${KAFKA_EXTERNAL_PORT:-9094}"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:${KAFKA_INTERNAL_PORT:-9092} > /dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  redis:
+    <<: *common-hardening
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    container_name: ${REDIS_CONTAINER_NAME:-lateledger-redis}
+    user: "999:999"
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /var/run:rw,noexec,nosuid,nodev,size=16m
+    cpus: ${REDIS_CPUS:-0.5}
+    mem_limit: ${REDIS_MEM_LIMIT:-256m}
+    memswap_limit: ${REDIS_MEM_LIMIT:-256m}
+    pids_limit: ${REDIS_PIDS_LIMIT:-128}
+    environment:
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        mkdir -p /tmp/redis-conf
+        chmod 0700 /tmp/redis-conf
+        {
+          printf 'port %s\n' "$${REDIS_PORT}"
+          printf 'save ""\n'
+          printf 'appendonly no\n'
+          if [ -n "$${REDIS_PASSWORD:-}" ]; then
+            printf 'requirepass %s\n' "$${REDIS_PASSWORD}"
+          fi
+        } > /tmp/redis-conf/redis.conf
+        exec redis-server /tmp/redis-conf/redis.conf
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${REDIS_HOST_PORT:-6379}:${REDIS_PORT:-6379}"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "if [ -n \"$${REDIS_PASSWORD:-}\" ]; then REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli -p \"$${REDIS_PORT}\" ping; else redis-cli -p \"$${REDIS_PORT}\" ping; fi | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+  prometheus:
+    <<: *common-hardening
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    container_name: ${PROMETHEUS_CONTAINER_NAME:-lateledger-prometheus}
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cpus: ${PROMETHEUS_CPUS:-0.5}
+    mem_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
+    memswap_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
+    pids_limit: ${PROMETHEUS_PIDS_LIMIT:-128}
+    environment:
+      PROMETHEUS_ENV: ${LATELEDGER_TELEMETRY_ENVIRONMENT:-production}
+      PROMETHEUS_PORT: ${PROMETHEUS_PORT:-9090}
+      LATELEDGER_SCRAPE_HOST: ${LATELEDGER_SCRAPE_HOST:-lateledger}
+      LATELEDGER_METRICS_PORT: ${LATELEDGER_METRICS_PORT:-9090}
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        mkdir -p /tmp/targets
+        printf '[{"targets":["%s:%s"],"labels":{"service":"lateledger"}}]\n' "$${LATELEDGER_SCRAPE_HOST}" "$${LATELEDGER_METRICS_PORT}" > /tmp/targets/lateledger.json
+        printf '[{"targets":["127.0.0.1:%s"]}]\n' "$${PROMETHEUS_PORT}" > /tmp/targets/prometheus.json
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --web.listen-address=0.0.0.0:$${PROMETHEUS_PORT} --web.console.libraries=/usr/share/prometheus/console_libraries --web.console.templates=/usr/share/prometheus/consoles
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${PROMETHEUS_HOST_PORT:-9090}:${PROMETHEUS_PORT:-9090}"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:${PROMETHEUS_PORT:-9090}/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  grafana:
+    <<: *common-hardening
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    container_name: ${GRAFANA_CONTAINER_NAME:-lateledger-grafana}
+    user: "472:472"
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+      - /var/log/grafana:rw,noexec,nosuid,nodev,size=32m
+      - /run:rw,noexec,nosuid,nodev,size=16m
+    cpus: ${GRAFANA_CPUS:-0.5}
+    mem_limit: ${GRAFANA_MEM_LIMIT:-512m}
+    memswap_limit: ${GRAFANA_MEM_LIMIT:-512m}
+    pids_limit: ${GRAFANA_PIDS_LIMIT:-128}
+    environment:
+      GF_SERVER_HTTP_PORT: ${GRAFANA_PORT:-3000}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?GRAFANA_ADMIN_USER must be set}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set}
+      GF_USERS_ALLOW_SIGN_UP: ${GRAFANA_ALLOW_SIGN_UP:-false}
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS_ENABLED:-false}
+      GF_AUTH_ANONYMOUS_ORG_ROLE: ${GRAFANA_ANONYMOUS_ROLE:-Viewer}
+      PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${GRAFANA_HOST_PORT:-3000}:${GRAFANA_PORT:-3000}"
+    volumes:
+      - ./grafana/provisioning/datasources/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./grafana/dashboards/lateledger-overview.json:/var/lib/grafana/dashboards/lateledger-overview.json:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${GRAFANA_PORT:-3000}/api/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  migrate:
+    <<: *common-hardening
+    restart: "no"
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        OCI_VERSION: ${OCI_VERSION:-dev}
+    image: ${LATELEDGER_IMAGE:-lateledger:local}
+    container_name: ${MIGRATE_CONTAINER_NAME:-lateledger-migrate}
+    user: "65532:65532"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    cpus: ${MIGRATE_CPUS:-0.5}
+    mem_limit: ${MIGRATE_MEM_LIMIT:-256m}
+    memswap_limit: ${MIGRATE_MEM_LIMIT:-256m}
+    pids_limit: ${MIGRATE_PIDS_LIMIT:-64}
+    command: ["migrate", "--config", "/etc/lateledger/lateledger.yaml"]
+    environment:
+      GOTOOLCHAIN: local
+      LATELEDGER_CONFIG: /etc/lateledger/lateledger.yaml
+      LATELEDGER_DATABASE_MIGRATION_URL: ${LATELEDGER_DATABASE_MIGRATION_URL:?LATELEDGER_DATABASE_MIGRATION_URL must be set}
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-lateledger_app}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-}
+    volumes:
+      - ./lateledger.yaml:/etc/lateledger/lateledger.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  lateledger:
+    <<: *common-hardening
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        OCI_VERSION: ${OCI_VERSION:-dev}
+    image: ${LATELEDGER_IMAGE:-lateledger:local}
+    container_name: ${LATELEDGER_CONTAINER_NAME:-lateledger-service}
+    user: "65532:65532"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    cpus: ${LATELEDGER_CPUS:-2.0}
+    mem_limit: ${LATELEDGER_MEM_LIMIT:-2048m}
+    memswap_limit: ${LATELEDGER_MEM_LIMIT:-2048m}
+    pids_limit: ${LATELEDGER_PIDS_LIMIT:-256}
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${LATELEDGER_GRPC_HOST_PORT:-50051}:${LATELEDGER_GRPC_PORT:-8443}"
+      - "${BIND_HOST:-127.0.0.1}:${LATELEDGER_METRICS_HOST_PORT:-8080}:${LATELEDGER_METRICS_PORT:-9090}"
+    environment:
+      GOMEMLIMIT: ${LATELEDGER_GOMEMLIMIT:-1536MiB}
+      GOTOOLCHAIN: local
+      LATELEDGER_CONFIG: /etc/lateledger/lateledger.yaml
+      LATELEDGER_MODE: ${LATELEDGER_MODE:-all}
+      LATELEDGER_GRPC_HOST: ${LATELEDGER_GRPC_HOST:-0.0.0.0}
+      LATELEDGER_GRPC_PORT: ${LATELEDGER_GRPC_PORT:-8443}
+      LATELEDGER_METRICS_PORT: ${LATELEDGER_METRICS_PORT:-9090}
+      LATELEDGER_GRACEFUL_TIMEOUT: ${LATELEDGER_GRACEFUL_TIMEOUT:-15s}
+      LATELEDGER_DATABASE_URL: ${LATELEDGER_DATABASE_URL:?LATELEDGER_DATABASE_URL must be set}
+      LATELEDGER_REDIS_ADDR: ${LATELEDGER_REDIS_ADDR:?LATELEDGER_REDIS_ADDR must be set}
+      LATELEDGER_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      LATELEDGER_KAFKA_BROKERS: ${LATELEDGER_KAFKA_BROKERS:?LATELEDGER_KAFKA_BROKERS must be set}
+      LATELEDGER_TELEMETRY_ENVIRONMENT: ${LATELEDGER_TELEMETRY_ENVIRONMENT:-production}
+      LATELEDGER_LOG_LEVEL: ${LATELEDGER_LOG_LEVEL:-info}
+      LATELEDGER_OTLP_ENDPOINT: ${LATELEDGER_OTLP_ENDPOINT:-}
+    volumes:
+      - ./lateledger.yaml:/etc/lateledger/lateledger.yaml:ro
+    stop_signal: SIGTERM
+    stop_grace_period: ${LATELEDGER_STOP_GRACE_PERIOD:-30s}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/bin/lateledger", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
