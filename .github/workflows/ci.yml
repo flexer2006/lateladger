@@ -66,6 +66,9 @@ jobs:
             exit 1
           fi
 
+      - name: setup-lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+
       - name: test-race
         run: |
           set -o pipefail
