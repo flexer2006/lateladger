@@ -1,0 +1,87 @@
+version: '3'
+
+vars:
+  TIMEOUT: 5m
+  TEST_FLAGS: -race -count=1 -shuffle=on -covermode=atomic
+
+env:
+  GOTOOLCHAIN: local
+  GOTMPDIR: '{{default (printf "%s/.cache/go-tmp" .ROOT_DIR) .GOTMPDIR}}'
+
+tasks:
+  chup:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go mod tidy
+      - go mod verify
+      - go vet ./...
+      - PATH="$(go env GOPATH)/bin:$PATH" golangci-lint run --timeout={{.TIMEOUT}} ./...
+      - PATH="$(go env GOPATH)/bin:$PATH" go-arch-lint check
+
+  deps:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go mod tidy
+
+  fmt-check:
+    cmds:
+      - test -z "$(gofmt -l .)"
+
+  vet:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go vet ./...
+      - go vet -tags=integration ./...
+
+  lint:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - PATH="$(go env GOPATH)/bin:$PATH" golangci-lint run --timeout={{.TIMEOUT}} ./...
+      - PATH="$(go env GOPATH)/bin:$PATH" go-arch-lint check
+
+  buf-lint:
+    cmds:
+      - buf lint
+
+  deadcode:
+    cmds:
+      - |
+        out="$(go run golang.org/x/tools/cmd/deadcode@v0.53.0 -test ./... | grep -E '^(internal|cmd)/' || true)"
+        if [ -n "$out" ]; then
+          echo "$out"
+          exit 1
+        fi
+
+  vuln:
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  test:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go test ./... {{.TEST_FLAGS}} -timeout={{.TIMEOUT}} -coverprofile=coverage.out
+      - go tool cover -func=coverage.out | awk '/^total:/ { printf "  ----\n  %5s  total\n", $3; exit }'
+
+  test-race:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go test -race -count=1 ./...
+
+  test-integration:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go test -tags=integration -race -count=1 ./tests/...
+
+  bench:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go test -run=^$ -bench=. -benchmem ./...
+
+  cover:
+    cmds:
+      - mkdir -p "$GOTMPDIR"
+      - go test -coverprofile=coverage.out ./...
+
+  cover-func:
+    cmds:
+      - go tool cover -func=coverage.out

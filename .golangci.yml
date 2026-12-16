@@ -1,0 +1,188 @@
+version: "2"
+
+run:
+  tests: true
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - canonicalheader
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - depguard
+    - dupl
+    - dupword
+    - durationcheck
+    - errcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - exptostd
+    - fatcontext
+    - forbidigo
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - gocritic
+    - gomoddirectives
+    - goprintffuncname
+    - gosec
+    - govet
+    - ineffassign
+    - intrange
+    - loggercheck
+    - makezero
+    - mirror
+    - misspell
+    - modernize
+    - nilerr
+    - nilnesserr
+    - noctx
+    - nolintlint
+    - nosprintfhostport
+    - perfsprint
+    - predeclared
+    - reassign
+    - recvcheck
+    - revive
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - whitespace
+
+  settings:
+    depguard:
+      rules:
+        global-banned:
+          list-mode: lax
+          deny:
+            - pkg: "github.com/google/uuid"
+              desc: "Use Go 1.27.4 stdlib uuid package instead"
+            - pkg: "log"
+              desc: "Use go.uber.org/zap instead"
+            - pkg: "log/slog"
+              desc: "Use go.uber.org/zap instead"
+            - pkg: "gorm.io/gorm"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "entgo.io/ent"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "github.com/jmoiron/sqlx"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "github.com/uptrace/bun"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "github.com/go-pg/pg"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "github.com/upper/db"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "xorm.io/xorm"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "github.com/beego/beego/v2/client/orm"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "github.com/volatiletech/sqlboiler"
+              desc: "Third-party ORMs are forbidden per ADR-002"
+            - pkg: "github.com/rabbitmq/amqp091-go"
+              desc: "RabbitMQ is forbidden per allowlist"
+            - pkg: "go.mongodb.org/mongo-driver"
+              desc: "MongoDB is forbidden per allowlist"
+            - pkg: "github.com/elastic/go-elasticsearch"
+              desc: "Elasticsearch is forbidden per allowlist"
+
+        domain-layer:
+          list-mode: strict
+          files:
+            - "**/internal/domain/**.go"
+          allow:
+            - $gostd
+            - "github.com/flexer2006/lateledger/internal/domain"
+
+        config-layer:
+          list-mode: strict
+          files:
+            - "**/internal/config/**.go"
+          allow:
+            - $gostd
+            - "go.uber.org/config"
+
+    errcheck:
+      check-type-assertions: true
+      check-blank: false
+
+    forbidigo:
+      forbid:
+        - pattern: '^fmt\.Print.*$'
+          msg: "Do not use fmt.Print* outside cmd/ or internal/server/cli.go"
+
+    govet:
+      enable-all: true
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+    revive:
+      severity: warning
+      confidence: 0.8
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+          arguments:
+            - allow-types-before: "*testing.T"
+        - name: defer
+        - name: dot-imports
+        - name: duplicated-imports
+        - name: indent-error-flow
+        - name: receiver-naming
+        - name: struct-tag
+        - name: superfluous-else
+
+    staticcheck:
+      checks: ["all"]
+
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+    rules:
+      - path: ^(cmd/|internal/server/cli\.go)
+        linters:
+          - forbidigo
+      - text: "G101: Potential hardcoded credentials"
+        path: "(db\\.go|db_test\\.go)"
+        linters:
+          - gosec
+      - text: "G204"
+        path: "lua_test\\.go"
+        linters:
+          - gosec
+      - text: "G115: integer overflow conversion"
+        path: "(internal/kafka/producer\\.go|tests/)"
+        linters:
+          - gosec
+
+formatters:
+  enable:
+    - gci
+    - gofumpt
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/flexer2006/lateledger)
+      custom-order: true
+    gofumpt:
+      module-path: github.com/flexer2006/lateledger
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

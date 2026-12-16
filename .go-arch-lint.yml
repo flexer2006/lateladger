@@ -1,0 +1,209 @@
+version: 3
+workdir: .
+
+allow:
+  depOnAnyVendor: false
+  deepScan: true
+  ignoreNotFoundComponents: false
+
+excludeFiles:
+  - "^.*_test\\.go$"
+  - "^.*tests/.*$"
+
+vendors:
+  pgx:
+    in:
+      - github.com/jackc/pgx/v5
+      - github.com/jackc/pgx/v5/**
+  redis:
+    in:
+      - github.com/redis/go-redis/v9
+      - github.com/redis/go-redis/v9/**
+  franz:
+    in:
+      - github.com/twmb/franz-go
+      - github.com/twmb/franz-go/**
+  grpc:
+    in:
+      - google.golang.org/grpc
+      - google.golang.org/grpc/**
+  protobuf:
+    in:
+      - google.golang.org/protobuf
+      - google.golang.org/protobuf/**
+  otel:
+    in:
+      - go.opentelemetry.io/otel
+      - go.opentelemetry.io/otel/**
+  prometheus:
+    in:
+      - github.com/prometheus/client_golang
+      - github.com/prometheus/client_golang/**
+  zap:
+    in:
+      - go.uber.org/zap
+      - go.uber.org/zap/**
+  config:
+    in:
+      - go.uber.org/config
+      - go.uber.org/config/**
+  sync:
+    in:
+      - golang.org/x/sync
+      - golang.org/x/sync/**
+  sys:
+    in:
+      - golang.org/x/sys
+      - golang.org/x/sys/**
+
+components:
+  proto:
+    in:
+      - api/proto
+      - api/proto/**
+  domain:
+    in:
+      - internal/domain
+  config:
+    in:
+      - internal/config
+      - internal/config/**
+  netutil:
+    in:
+      - internal/netutil
+  telemetry:
+    in:
+      - internal/telemetry
+      - internal/telemetry/**
+  migrations:
+    in:
+      - migrations
+      - migrations/**
+  postgres:
+    in:
+      - internal/postgres
+  admission:
+    in:
+      - internal/admission
+      - internal/admission/**
+  kafka:
+    in:
+      - internal/kafka
+      - internal/kafka/**
+  closer:
+    in:
+      - internal/closer
+      - internal/closer/**
+  grpc:
+    in:
+      - internal/grpc
+      - internal/grpc/**
+  server:
+    in:
+      - internal/server
+      - internal/server/**
+  cmd:
+    in:
+      - cmd/lateledger
+      - cmd/lateledger/**
+
+commonComponents:
+  - domain
+
+deps:
+  config:
+    mayDependOn: []
+    canUse:
+      - config
+
+  netutil:
+    mayDependOn: []
+    canUse:
+      - sys
+
+  telemetry:
+    mayDependOn:
+      - config
+      - netutil
+    canUse:
+      - zap
+      - otel
+      - prometheus
+      - grpc
+      - sys
+
+  postgres:
+    mayDependOn:
+      - config
+      - migrations
+      - telemetry
+    canUse:
+      - pgx
+
+  admission:
+    mayDependOn:
+      - postgres
+      - telemetry
+    canUse:
+      - redis
+
+  kafka:
+    mayDependOn:
+      - postgres
+      - telemetry
+    canUse:
+      - franz
+      - zap
+      - otel
+      - sync
+      - pgx
+
+  closer:
+    mayDependOn:
+      - postgres
+      - telemetry
+    canUse:
+      - zap
+      - pgx
+
+  grpc:
+    mayDependOn:
+      - proto
+      - telemetry
+      - netutil
+    canUse:
+      - grpc
+      - zap
+      - otel
+      - sync
+      - protobuf
+
+  server:
+    mayDependOn:
+      - config
+      - telemetry
+      - postgres
+      - admission
+      - kafka
+      - closer
+      - grpc
+    canUse:
+      - zap
+      - grpc
+      - pgx
+      - redis
+      - sync
+      - prometheus
+      - sys
+
+  cmd:
+    mayDependOn:
+      - server
+    canUse:
+      - sys
+
+  proto:
+    mayDependOn: []
+    canUse:
+      - grpc
+      - protobuf
