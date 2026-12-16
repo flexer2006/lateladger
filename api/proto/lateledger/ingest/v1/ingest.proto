@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package lateledger.ingest.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/flexer2006/lateledger/api/proto/lateledger/ingest/v1;ingestv1";
+
+service IngestService {
+  rpc IngestUsage(IngestUsageRequest) returns (IngestUsageResponse);
+  rpc IngestStream(stream IngestStreamRequest) returns (IngestStreamResponse);
+}
+
+enum IngestStatus {
+  INGEST_STATUS_UNSPECIFIED = 0;
+  INGEST_STATUS_ADMITTED = 1;
+  INGEST_STATUS_REJECTED_QUOTA_EXCEEDED = 2;
+  INGEST_STATUS_REJECTED_CLOCK_SKEW = 3;
+  INGEST_STATUS_REJECTED_INVALID_ARGUMENT = 4;
+  INGEST_STATUS_REJECTED_DUPLICATE_IN_PROGRESS = 5;
+  INGEST_STATUS_REJECTED_DUPLICATE_CONFLICT = 6;
+  INGEST_STATUS_REJECTED_NOT_FOUND = 7;
+}
+
+message IngestUsageRequest {
+  string tenant_id = 1;
+  string account_id = 2;
+  string meter_id = 3;
+  string idempotency_key = 4;
+  int64 delta_micro = 5;
+  google.protobuf.Timestamp event_time = 6;
+  map<string, string> dimensions = 7;
+  int64 amount = 8;
+  map<string, string> metadata = 9;
+}
+
+message IngestUsageResponse {
+  IngestStatus status = 1;
+  bool admitted = 2;
+  int64 remaining_quota = 3;
+  string transaction_id = 4;
+  google.protobuf.Timestamp server_time = 5;
+  string error_message = 6;
+  int64 current_epoch = 7;
+}
+
+message IngestStreamRequest {
+  string tenant_id = 1;
+  string account_id = 2;
+  string meter_id = 3;
+  string idempotency_key = 4;
+  int64 delta_micro = 5;
+  google.protobuf.Timestamp event_time = 6;
+  map<string, string> dimensions = 7;
+  string batch_id = 8;
+  int64 amount = 9;
+  map<string, string> metadata = 10;
+}
+
+message IngestStreamResponse {
+  int64 total_received = 1;
+  int64 admitted_count = 2;
+  int64 rejected_count = 3;
+  int64 suppressed_count = 4;
+  string batch_id = 5;
+  google.protobuf.Timestamp server_time = 6;
+  IngestStatus overall_status = 7;
+  repeated IngestItemResult item_results = 8;
+}
+
+message IngestItemResult {
+  string idempotency_key = 1;
+  IngestStatus status = 2;
+  bool admitted = 3;
+  int64 remaining_quota = 4;
+  string error_message = 5;
+  string transaction_id = 6;
+  int64 current_epoch = 7;
+}

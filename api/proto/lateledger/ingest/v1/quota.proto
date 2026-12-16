@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package lateledger.ingest.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/flexer2006/lateledger/api/proto/lateledger/ingest/v1;ingestv1";
+
+service QuotaService {
+  rpc TopUpQuota(TopUpQuotaRequest) returns (TopUpQuotaResponse);
+}
+
+message TopUpQuotaRequest {
+  string tenant_id = 1;
+  string account_id = 2;
+  string meter_id = 3;
+  int64 amount_delta = 4;
+  string reason = 5;
+  string idempotency_key = 6;
+}
+
+message TopUpQuotaResponse {
+  int64 allocated_amount = 1;
+  int64 consumed_amount = 2;
+  int64 remaining_amount = 3;
+  int64 version = 4;
+  google.protobuf.Timestamp updated_at = 5;
+  int64 admission_epoch = 6;
+}

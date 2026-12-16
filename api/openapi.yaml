@@ -1,0 +1,671 @@
+openapi: "3.2.0"
+$self: https://lateledger.local/api/openapi.yaml
+
+info:
+  title: Lateledger Telemetry & Diagnostics HTTP API
+  version: "1.0.0"
+  summary: HTTP health probes, OpenMetrics exposition, and opt-in loopback profiling API for Lateledger.
+  description: |
+    Lateledger exposes an operational HTTP control-plane server (`internal/telemetry/server.go`)
+    for container and orchestrator health probes as well as Prometheus/OpenMetrics scraping, alongside
+    an opt-in loopback-only runtime profiling server (`internal/telemetry/pprof.go`, disabled by default).
+    - **Data-plane & control-plane gRPC** is served separately over TLS 1.3 / mTLS gRPC
+      (`lateledger.ingest.v1.IngestService`, `CloserService`, `QuotaService`, and `QueryService`
+      defined in `api/proto/lateledger/ingest/v1/*.proto` on `server.grpc_port`).
+    - **Ingress timestamp bounds**: Asymmetric clock-skew envelope rejects events with
+      `event_time > now + 5s` (future skew) or `event_time < now - 30d` (historical staleness)
+      via `domain.ValidateIngressTimestamp` (`INVALID_ARGUMENT`).
+    - **Graceful Redis degradation (INV-05)**: `/readyz` continues returning `200 OK` when the Redis
+      circuit breaker is `OPEN` and PostgreSQL pessimistic fallback is healthy, returning `503` only
+      when PostgreSQL is unavailable or when a closed/half-open Redis check fails.
+    - **Loopback profiling boundary**: `/debug/pprof/*` routes are registered on an isolated HTTP
+      listener only when `telemetry.pprof_enabled=true`, and `ValidateLoopbackAddr` restricts binding
+      strictly to `127.0.0.1` or `::1`.
+  license:
+    name: MIT
+    identifier: MIT
+
+security:
+  - {}
+
+servers:
+  - name: telemetry
+    url: "{scheme}://{host}:{port}"
+    description: Configurable HTTP telemetry and health probe server (`server.metrics_port` / `LATELEDGER_METRICS_PORT`)
+    variables:
+      scheme:
+        default: http
+        enum:
+          - http
+          - https
+        description: Transport scheme
+      host:
+        default: "127.0.0.1"
+        description: Target telemetry host (`127.0.0.1` for local loopback or service hostname)
+      port:
+        default: "9090"
+        description: Telemetry HTTP port (`server.metrics_port`, e.g. `9090` in-container or mapped Compose host port)
+
+tags:
+  - name: Operations
+    summary: Operational telemetry, health, and diagnostic endpoints
+    description: Non-data-plane HTTP endpoints exposed by Lateledger runtime instances.
+    kind: nav
+  - name: Probes
+    summary: Liveness and readiness health probes
+    description: Decoupled `/healthz`, `/livez`, and `/readyz` checks implemented in `internal/telemetry/server.go`.
+    parent: Operations
+    kind: nav
+  - name: Metrics
+    summary: Prometheus and OpenMetrics exposition
+    description: O(1)-cardinality telemetry metrics exported from `internal/telemetry/metrics.go`.
+    parent: Operations
+    kind: nav
+  - name: Profiling
+    summary: Opt-in loopback Go pprof diagnostics
+    description: Runtime profiling endpoints on `PprofServer` (`telemetry.pprof_enabled=true`, loopback IP only).
+    parent: Operations
+    kind: nav
+
+paths:
+  /healthz:
+    get:
+      operationId: getHealthz
+      summary: Process health check
+      description: Returns `200 OK` with current UTC RFC3339 timestamp when the HTTP server process is responsive. Never queries PostgreSQL, Redis, or Kafka.
+      tags:
+        - Probes
+      responses:
+        "200":
+          $ref: "#/components/responses/HealthzOK"
+
+  /livez:
+    get:
+      operationId: getLivez
+      summary: Process liveness probe
+      description: Alias for `/healthz`; confirms HTTP event loop responsiveness without calling downstream dependencies.
+      tags:
+        - Probes
+      responses:
+        "200":
+          $ref: "#/components/responses/HealthzOK"
+
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: Dependency readiness probe
+      description: |
+        Evaluates all registered `HealthChecker` instances (`postgres` and `redis`) within a 3s timeout.
+        Returns `200 OK` when PostgreSQL is reachable and Redis is either reachable or safely degraded
+        with an `OPEN` circuit breaker (`INV-05`). Returns `503 Service Unavailable` with sanitized
+        `"service unavailable"` failure entries otherwise.
+      tags:
+        - Probes
+      responses:
+        "200":
+          $ref: "#/components/responses/ReadyOK"
+        "503":
+          $ref: "#/components/responses/ReadyUnavailable"
+
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Scrape Prometheus and OpenMetrics telemetry
+      description: |
+        Serves `promhttp.HandlerFor` with `EnableOpenMetrics: true`, `CoalesceGather: true`,
+        `MaxRequestsInFlight: 8`, and `Timeout: 8s`. Exposes 25 bounded-cardinality `lateledger_*`
+        metrics (including `ConstrainedLabels`-clamped `lateledger_grpc_429_rejections_total{reason}`,
+        monotonic CAS `lateledger_admission_current_epoch{resource}`, live `HighWatermark`
+        `lateledger_kafka_consumer_lag{topic,partition}`, and `lateledger_closer_late_events_total{status}`)
+        alongside Go, process, and build-info runtime collectors. Content type is negotiated from the
+        `Accept` header across OpenMetrics text (`1.0.0`/`0.0.1`), Prometheus text (`0.0.4`/`1.0.0`),
+        and Prometheus protobuf formats, defaulting to `text/plain; version=0.0.4; charset=utf-8`.
+      tags:
+        - Metrics
+      responses:
+        "200":
+          $ref: "#/components/responses/MetricsOK"
+        "500":
+          $ref: "#/components/responses/MetricsInternalError"
+        "503":
+          $ref: "#/components/responses/MetricsServiceUnavailable"
+
+  /debug/pprof/:
+    servers:
+      - name: pprof-loopback
+        url: "http://{loopbackHost}:{pprofPort}"
+        description: Opt-in loopback-only pprof diagnostics server (`telemetry.pprof_enabled=true`)
+        variables:
+          loopbackHost:
+            default: "127.0.0.1"
+            enum:
+              - "127.0.0.1"
+              - "[::1]"
+            description: Loopback IP enforced by `telemetry.ValidateLoopbackAddr`
+          pprofPort:
+            default: "6060"
+            description: Loopback pprof port (`telemetry.pprof_addr` / `LATELEDGER_PPROF_ADDR`)
+    get:
+      operationId: getPprofIndex
+      summary: List available pprof runtime profiles
+      description: Serves the `net/http/pprof` HTML index listing live Go runtime profiles and sample counts.
+      tags:
+        - Profiling
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofIndexHTML"
+
+  /debug/pprof/{profile}:
+    servers:
+      - name: pprof-loopback
+        url: "http://{loopbackHost}:{pprofPort}"
+        description: Opt-in loopback-only pprof diagnostics server (`telemetry.pprof_enabled=true`)
+        variables:
+          loopbackHost:
+            default: "127.0.0.1"
+            enum:
+              - "127.0.0.1"
+              - "[::1]"
+            description: Loopback IP enforced by `telemetry.ValidateLoopbackAddr`
+          pprofPort:
+            default: "6060"
+            description: Loopback pprof port (`telemetry.pprof_addr` / `LATELEDGER_PPROF_ADDR`)
+    get:
+      operationId: getPprofProfileByName
+      summary: Fetch a named Go runtime profile
+      description: |
+        Dispatches via `pprof.Index` to `runtime/pprof.Lookup(profile)`. Supports binary pprof format
+        (`debug=0` or omitted), human-readable text (`debug>0`), forced GC before `heap` sampling
+        (`gc>0`), and delta profiling (`seconds>0`, mutually exclusive with `debug!=0`).
+      tags:
+        - Profiling
+      parameters:
+        - $ref: "#/components/parameters/PprofProfileName"
+        - $ref: "#/components/parameters/PprofDebugQuery"
+        - $ref: "#/components/parameters/PprofDeltaSecondsQuery"
+        - $ref: "#/components/parameters/PprofGcQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofNamedProfileOK"
+        "400":
+          $ref: "#/components/responses/PprofBadRequest"
+        "404":
+          $ref: "#/components/responses/PprofNotFound"
+        "408":
+          $ref: "#/components/responses/PprofRequestTimeout"
+        "500":
+          $ref: "#/components/responses/PprofInternalError"
+
+  /debug/pprof/cmdline:
+    servers:
+      - name: pprof-loopback
+        url: "http://{loopbackHost}:{pprofPort}"
+        description: Opt-in loopback-only pprof diagnostics server (`telemetry.pprof_enabled=true`)
+        variables:
+          loopbackHost:
+            default: "127.0.0.1"
+            enum:
+              - "127.0.0.1"
+              - "[::1]"
+            description: Loopback IP enforced by `telemetry.ValidateLoopbackAddr`
+          pprofPort:
+            default: "6060"
+            description: Loopback pprof port (`telemetry.pprof_addr` / `LATELEDGER_PPROF_ADDR`)
+    get:
+      operationId: getPprofCmdline
+      summary: Fetch running process command line
+      description: Returns `os.Args` joined by NUL bytes (`\x00`) in `text/plain; charset=utf-8`.
+      tags:
+        - Profiling
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofCmdlineOK"
+
+  /debug/pprof/profile:
+    servers:
+      - name: pprof-loopback
+        url: "http://{loopbackHost}:{pprofPort}"
+        description: Opt-in loopback-only pprof diagnostics server (`telemetry.pprof_enabled=true`)
+        variables:
+          loopbackHost:
+            default: "127.0.0.1"
+            enum:
+              - "127.0.0.1"
+              - "[::1]"
+            description: Loopback IP enforced by `telemetry.ValidateLoopbackAddr`
+          pprofPort:
+            default: "6060"
+            description: Loopback pprof port (`telemetry.pprof_addr` / `LATELEDGER_PPROF_ADDR`)
+    get:
+      operationId: getPprofCPUProfile
+      summary: Capture a pprof CPU profile
+      description: Captures a CPU profile for `seconds` (default `30` when omitted or non-positive) and streams a binary pprof artifact.
+      tags:
+        - Profiling
+      parameters:
+        - $ref: "#/components/parameters/PprofCpuSecondsQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofBinaryOK"
+        "500":
+          $ref: "#/components/responses/PprofInternalError"
+
+  /debug/pprof/symbol:
+    servers:
+      - name: pprof-loopback
+        url: "http://{loopbackHost}:{pprofPort}"
+        description: Opt-in loopback-only pprof diagnostics server (`telemetry.pprof_enabled=true`)
+        variables:
+          loopbackHost:
+            default: "127.0.0.1"
+            enum:
+              - "127.0.0.1"
+              - "[::1]"
+            description: Loopback IP enforced by `telemetry.ValidateLoopbackAddr`
+          pprofPort:
+            default: "6060"
+            description: Loopback pprof port (`telemetry.pprof_addr` / `LATELEDGER_PPROF_ADDR`)
+    get:
+      operationId: getPprofSymbol
+      summary: Resolve program counters via query string
+      description: Resolves `+`-delimited hexadecimal program counters supplied in the raw URL query string.
+      tags:
+        - Profiling
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofSymbolOK"
+    post:
+      operationId: postPprofSymbol
+      summary: Resolve program counters via request body
+      description: Resolves `+`-delimited hexadecimal program counters supplied in a `text/plain` request body.
+      tags:
+        - Profiling
+      requestBody:
+        $ref: "#/components/requestBodies/PprofSymbolBody"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofSymbolOK"
+
+  /debug/pprof/trace:
+    servers:
+      - name: pprof-loopback
+        url: "http://{loopbackHost}:{pprofPort}"
+        description: Opt-in loopback-only pprof diagnostics server (`telemetry.pprof_enabled=true`)
+        variables:
+          loopbackHost:
+            default: "127.0.0.1"
+            enum:
+              - "127.0.0.1"
+              - "[::1]"
+            description: Loopback IP enforced by `telemetry.ValidateLoopbackAddr`
+          pprofPort:
+            default: "6060"
+            description: Loopback pprof port (`telemetry.pprof_addr` / `LATELEDGER_PPROF_ADDR`)
+    get:
+      operationId: getPprofTrace
+      summary: Capture a Go runtime execution trace
+      description: Records a Go execution trace for `seconds` (default `1` when omitted or non-positive) and streams the binary trace artifact.
+      tags:
+        - Profiling
+      parameters:
+        - $ref: "#/components/parameters/PprofTraceSecondsQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/PprofBinaryOK"
+        "500":
+          $ref: "#/components/responses/PprofInternalError"
+
+components:
+  parameters:
+    PprofProfileName:
+      name: profile
+      in: path
+      required: true
+      description: Built-in `runtime/pprof` profile name.
+      schema:
+        type: string
+        enum:
+          - allocs
+          - block
+          - goroutine
+          - goroutineleak
+          - heap
+          - mutex
+          - threadcreate
+
+    PprofDebugQuery:
+      name: debug
+      in: query
+      required: false
+      description: When non-zero, returns `text/plain; charset=utf-8` human-readable output (`debug=2` on `goroutine` prints panic-style stacks).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+
+    PprofDeltaSecondsQuery:
+      name: seconds
+      in: query
+      required: false
+      description: Positive duration in seconds to collect a delta profile (incompatible with non-zero `debug`).
+      schema:
+        type: integer
+        minimum: 1
+
+    PprofCpuSecondsQuery:
+      name: seconds
+      in: query
+      required: false
+      description: CPU profile capture duration in seconds (defaults to `30` if omitted or non-positive).
+      schema:
+        type: integer
+        minimum: 1
+        default: 30
+
+    PprofTraceSecondsQuery:
+      name: seconds
+      in: query
+      required: false
+      description: Execution trace capture duration in seconds (defaults to `1` if omitted or non-positive).
+      schema:
+        type: number
+        exclusiveMinimum: 0
+        default: 1
+
+    PprofGcQuery:
+      name: gc
+      in: query
+      required: false
+      description: When `gc > 0` on `heap` profile requests, runs `runtime.GC()` before capturing the sample.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+
+  mediaTypes:
+    OpenMetricsText:
+      itemSchema:
+        $ref: "#/components/schemas/MetricExpositionLine"
+      examples:
+        openMetricsSample:
+          summary: OpenMetrics 1.0.0 exposition snippet
+          serializedValue: |
+            # HELP lateledger_grpc_requests Total count of gRPC ingest requests processed.
+            # TYPE lateledger_grpc_requests counter
+            lateledger_grpc_requests_total{code="0",method="IngestUsage",status="OK"} 128
+            # EOF
+
+    PrometheusText:
+      itemSchema:
+        $ref: "#/components/schemas/MetricExpositionLine"
+      examples:
+        prometheusTextSample:
+          summary: Prometheus 0.0.4 text exposition snippet
+          serializedValue: |
+            # HELP lateledger_grpc_requests_total Total count of gRPC ingest requests processed.
+            # TYPE lateledger_grpc_requests_total counter
+            lateledger_grpc_requests_total{code="0",method="IngestUsage",status="OK"} 128
+
+    PrometheusProtobuf:
+      schema:
+        type: string
+        format: binary
+        description: Length-delimited Prometheus `io.prometheus.client.MetricFamily` protobuf stream.
+
+  requestBodies:
+    PprofSymbolBody:
+      required: false
+      description: Optional `+`-delimited hexadecimal program counter addresses to symbolize.
+      content:
+        text/plain:
+          schema:
+            type: string
+          examples:
+            addresses:
+              summary: Hex program counter addresses
+              serializedValue: "0x401234+0x405678"
+
+  responses:
+    HealthzOK:
+      summary: Process is healthy
+      description: Returned by `/healthz` and `/livez` when the HTTP server is responsive.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HealthzResponse"
+          examples:
+            healthy:
+              summary: Healthy process response
+              dataValue:
+                status: ok
+                time: "2026-11-17T12:00:00Z"
+              serializedValue: '{"status":"ok","time":"2026-11-17T12:00:00Z"}'
+
+    ReadyOK:
+      summary: Service is ready
+      description: Returned when PostgreSQL is reachable and Redis is healthy or safely degraded (`INV-05`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ReadyResponse"
+          examples:
+            ready:
+              summary: Ready response
+              dataValue:
+                status: ready
+              serializedValue: '{"status":"ready"}'
+
+    ReadyUnavailable:
+      summary: Required dependency unavailable
+      description: Returned when one or more dependency readiness checkers fail within the 3s timeout.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/NotReadyResponse"
+          examples:
+            postgresDown:
+              summary: PostgreSQL dependency unavailable
+              dataValue:
+                failures:
+                  postgres: service unavailable
+                status: not_ready
+              serializedValue: '{"failures":{"postgres":"service unavailable"},"status":"not_ready"}'
+
+    MetricsOK:
+      summary: Prometheus and OpenMetrics payload
+      description: Negotiated metrics exposition payload from `promhttp.HandlerFor`.
+      content:
+        application/openmetrics-text; version=1.0.0; charset=utf-8:
+          $ref: "#/components/mediaTypes/OpenMetricsText"
+        application/openmetrics-text; version=0.0.1; charset=utf-8:
+          $ref: "#/components/mediaTypes/OpenMetricsText"
+        text/plain; version=0.0.4; charset=utf-8:
+          $ref: "#/components/mediaTypes/PrometheusText"
+        text/plain; version=1.0.0; charset=utf-8:
+          $ref: "#/components/mediaTypes/PrometheusText"
+        application/vnd.google.protobuf; proto=io.prometheus.client.MetricFamily; encoding=delimited:
+          $ref: "#/components/mediaTypes/PrometheusProtobuf"
+
+    MetricsInternalError:
+      summary: Metric gather failure
+      description: Returned when `Gather()` fails prior to writing response bytes (`HTTPErrorOnError`).
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+          examples:
+            gatherError:
+              summary: Gatherer error text
+              serializedValue: "An error has occurred while serving metrics:\n\n2 error(s) occurred:\n* gathered metric failed\n"
+
+    MetricsServiceUnavailable:
+      summary: Metric scrape throttled or timed out
+      description: Returned by `promhttp.HandlerFor` when concurrent scrapes exceed `MaxRequestsInFlight` (`8`) or gathering exceeds `Timeout` (`8s`).
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+          examples:
+            inFlightLimit:
+              summary: MaxRequestsInFlight limit exceeded
+              serializedValue: "Limit of concurrent requests reached (8), try again later.\n"
+            scrapeTimeout:
+              summary: Scrape gather timeout exceeded
+              serializedValue: "Exceeded configured timeout of 8s.\n"
+
+    PprofIndexHTML:
+      summary: HTML pprof index page
+      description: HTML listing of runtime pprof profiles and counts.
+      content:
+        text/html; charset=utf-8:
+          schema:
+            type: string
+            description: Rendered `net/http/pprof` HTML index document.
+
+    PprofNamedProfileOK:
+      summary: Named runtime profile payload
+      description: Binary pprof payload (`debug=0`) or formatted text stack dump (`debug>0`).
+      content:
+        application/octet-stream:
+          schema:
+            $ref: "#/components/schemas/BinaryArtifactResponse"
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+
+    PprofCmdlineOK:
+      summary: Process command-line arguments
+      description: NUL-separated `os.Args` string.
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+          examples:
+            cmdline:
+              summary: Lateledger invocation arguments
+              serializedValue: "/bin/lateledger\x00serve\x00--config\x00/etc/lateledger/lateledger.yaml"
+
+    PprofBinaryOK:
+      summary: Binary pprof or trace artifact
+      description: Gzipped pprof protobuf profile or Go execution trace stream.
+      content:
+        application/octet-stream:
+          schema:
+            $ref: "#/components/schemas/BinaryArtifactResponse"
+
+    PprofSymbolOK:
+      summary: Symbolized program counter table
+      description: Symbol count header followed by resolved address-to-function mappings.
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+          examples:
+            symbols:
+              summary: Symbol lookup response
+              serializedValue: |
+                num_symbols: 1
+                0x401234 main.main
+
+    PprofBadRequest:
+      summary: Invalid pprof query parameter
+      description: Returned when `seconds` is invalid, unsupported for the profile, or combined with `debug`.
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+          examples:
+            invalidSeconds:
+              summary: Invalid seconds parameter
+              serializedValue: "invalid value for \"seconds\" - must be a positive integer\n"
+
+    PprofNotFound:
+      summary: Unknown pprof profile name
+      description: Returned when `runtime/pprof.Lookup(profile)` returns `nil`.
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+          examples:
+            unknownProfile:
+              summary: Unknown profile error
+              serializedValue: "Unknown profile\n"
+
+    PprofRequestTimeout:
+      summary: Delta profile request deadline exceeded
+      description: Returned when the request context reaches `context.DeadlineExceeded` during delta capture.
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+          examples:
+            deadlineExceeded:
+              summary: Context deadline exceeded
+              serializedValue: "context deadline exceeded\n"
+
+    PprofInternalError:
+      summary: Profiling capture error
+      description: Returned when CPU profiling, execution tracing, or delta profile collection fails.
+      content:
+        text/plain; charset=utf-8:
+          schema:
+            $ref: "#/components/schemas/PlainTextResponse"
+
+  schemas:
+    HealthzResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - time
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        time:
+          type: string
+          format: date-time
+          description: Current server UTC timestamp formatted per RFC3339.
+
+    ReadyResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+
+    NotReadyResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - failures
+      properties:
+        status:
+          type: string
+          enum:
+            - not_ready
+        failures:
+          type: object
+          minProperties: 1
+          description: Map of failed dependency checker names (`postgres`, `redis`) to sanitized failure status.
+          additionalProperties:
+            type: string
+            enum:
+              - service unavailable
+
+    MetricExpositionLine:
+      type: string
+      description: Single UTF-8 line in Prometheus text or OpenMetrics exposition format.
+
+    PlainTextResponse:
+      type: string
+
+    BinaryArtifactResponse:
+      type: string
+      format: binary

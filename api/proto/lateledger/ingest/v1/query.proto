@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package lateledger.ingest.v1;
+
+option go_package = "github.com/flexer2006/lateledger/api/proto/lateledger/ingest/v1;ingestv1";
+
+service QueryService {
+  rpc GetAccountBalance(GetAccountBalanceRequest) returns (GetAccountBalanceResponse);
+}
+
+enum BalanceSource {
+  BALANCE_SOURCE_UNSPECIFIED = 0;
+  BALANCE_SOURCE_REDIS_HOT_CACHE = 1;
+  BALANCE_SOURCE_POSTGRES_AUTHORITATIVE = 2;
+}
+
+message GetAccountBalanceRequest {
+  string tenant_id = 1;
+  string account_id = 2;
+  string meter_id = 3;
+}
+
+message GetAccountBalanceResponse {
+  string account_id = 1;
+  string meter_id = 2;
+  int64 remaining_amount = 3;
+  int64 consumed_amount = 4;
+  int64 allocated_amount = 5;
+  string active_window_id = 6;
+  BalanceSource source = 7;
+  int64 admission_epoch = 8;
+  int64 version = 9;
+}

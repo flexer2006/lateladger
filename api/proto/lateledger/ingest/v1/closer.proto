@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package lateledger.ingest.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/flexer2006/lateledger/api/proto/lateledger/ingest/v1;ingestv1";
+
+service CloserService {
+  rpc CloseWindow(CloseWindowRequest) returns (CloseWindowResponse);
+}
+
+message CloseWindowRequest {
+  string tenant_id = 1;
+  string window_id = 2;
+  bool force_close = 3;
+}
+
+message WindowSnapshotSummary {
+  string snapshot_id = 1;
+  string account_id = 2;
+  string meter_id = 3;
+  int64 total_amount = 4;
+  int64 event_count = 5;
+  string payload_checksum = 6;
+}
+
+message CloseWindowResponse {
+  string window_id = 1;
+  string status = 2;
+  int64 total_amount = 3;
+  int64 event_count = 4;
+  string payload_checksum = 5;
+  google.protobuf.Timestamp closed_at = 6;
+  repeated WindowSnapshotSummary snapshots = 7;
+}
